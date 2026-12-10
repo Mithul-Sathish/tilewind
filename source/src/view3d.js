@@ -9,7 +9,7 @@ const T3 = window.THREE;
 const TW = 1, TL = 1.33, TH = 0.7, DEG = Math.PI / 180;
 const K_SPRING = 300, C_DAMP = 26;
 let renderer = null, canvas = null, W = 1, H = 1, handH = 0, stripH = 0, rows = 1, ok = false, mode = 'none';
-let slowUntil = 0, tier = 1, lowStep = 0, qN = 0, qSum = 0, qSkip = 40, pxCap = 2, theme = null;
+let slowUntil = 0, tier = 1, qN = 0, qSum = 0, qSkip = 40, pxCap = 2, theme = null, weakGpu = false, shadowDirty = 2, driftOnly = false, lastDraw = 0;
 const par = { x: 0, z: 0, tx: 0, tz: 0 };
 let cos = { back: null, lamp: null, tint: 0xffffff, light: false }, settle = 0, settleV = 0, flick = 0;
 let running = false, lastT = 0, needFrame = false;
@@ -685,9 +685,12 @@ function resize(){
 }
 
 /* ---------- render loop: only while something moves ---------- */
-function wake(){ needFrame = true; if (!running && ok){ running = true; lastT = performance.now(); requestAnimationFrame(frame); } }
+function wake(camOnly){ if (!camOnly) shadowDirty = 2; needFrame = true; if (!running && ok){ running = true; lastT = performance.now(); requestAnimationFrame(frame); } }
 function invalidate(){ wake(); }
 function frame(now){
+  // the title screen drifts with nothing else moving: draw it at 30 frames a second, it reads the same and costs half
+  if (driftOnly && !needFrame && now - lastDraw < 31){ requestAnimationFrame(frame); return; }
+  lastDraw = now;
   const raw = now - lastT, dt = Math.min(.05, raw / 1000); lastT = now;
   let busy = false;
   const slow = now < slowUntil ? .32 : now < hurryUntil ? 2.6 : 1;
@@ -695,10 +698,11 @@ function frame(now){
   if (Math.abs(expo - expoT) > .002){ expo += (expoT - expo) * Math.min(1, dt * expoK); busy = true; } else expo = expoT;
   if (dipT !== dip){ const sp = dt / (dipT > dip ? .2 : .32); dip = dipT > dip ? Math.min(dipT, dip + sp) : Math.max(dipT, dip - sp); if (dip >= 1 && dipCb){ const cb = dipCb; dipCb = null; cb(); dipT = 0; } busy = true; }
   renderer.toneMappingExposure = Math.max(.02, expo * (1 - dip * .62));
+  if (rackY){ shadowDirty = 2; }
   if (Math.abs(rackY) > .002){ rackY += (0 - rackY) * Math.min(1, dt * 7); rackGroup.position.y = rackY; rackLedge.position.y = -.3 + rackY; busy = true; } else if (rackY){ rackY = 0; rackGroup.position.y = 0; rackLedge.position.y = -.3; }
-  if (dealerDisc && dealerDisc.position.distanceToSquared(discT) > .0004){ dealerDisc.position.lerp(discT, Math.min(1, dt * 3.2)); dealerDisc.position.y = .86 + Math.sin(Math.min(1, dealerDisc.position.distanceTo(discT) / 6) * Math.PI) * .8; busy = true; }
-  if (flipF >= 0){ flipF += dt / .62; if (flipF >= .5 && flipWind != null){ marker.key = ''; flipWind = null; drawMarker(true); } if (flipF >= 1){ flipF = -1; marker.g.rotation.x = 0; marker.g.position.y = 0; } else { marker.g.rotation.x = Math.sin(flipF * Math.PI) * Math.PI / 2; marker.g.position.y = Math.sin(flipF * Math.PI) * .9; } busy = true; }
-  for (const P of plaques){ if (P.flipF != null){ P.flipF += dt / .5; if (P.flipF >= .5 && P.wind !== P.flipTo){ P.wind = P.flipTo; P.key = ''; if (S) drawPlaque(P.s); } if (P.flipF >= 1){ P.flipF = null; P.g.rotation.x = 0; } else P.g.rotation.x = Math.sin(P.flipF * Math.PI) * Math.PI / 2 * (P.s === 0 ? -1 : 1); busy = true; } }
+  if (dealerDisc && dealerDisc.position.distanceToSquared(discT) > .0004){ shadowDirty = 2; dealerDisc.position.lerp(discT, Math.min(1, dt * 3.2)); dealerDisc.position.y = .86 + Math.sin(Math.min(1, dealerDisc.position.distanceTo(discT) / 6) * Math.PI) * .8; busy = true; }
+  if (flipF >= 0){ shadowDirty = 2; flipF += dt / .62; if (flipF >= .5 && flipWind != null){ marker.key = ''; flipWind = null; drawMarker(true); } if (flipF >= 1){ flipF = -1; marker.g.rotation.x = 0; marker.g.position.y = 0; } else { marker.g.rotation.x = Math.sin(flipF * Math.PI) * Math.PI / 2; marker.g.position.y = Math.sin(flipF * Math.PI) * .9; } busy = true; }
+  for (const P of plaques){ if (P.flipF != null){ shadowDirty = 2; P.flipF += dt / .5; if (P.flipF >= .5 && P.wind !== P.flipTo){ P.wind = P.flipTo; P.key = ''; if (S) drawPlaque(P.s); } if (P.flipF >= 1){ P.flipF = null; P.g.rotation.x = 0; } else P.g.rotation.x = Math.sin(P.flipF * Math.PI) * Math.PI / 2 * (P.s === 0 ? -1 : 1); busy = true; } }
   for (const P of plaques){ if (P.shown != null && P.shown !== P.target){ const d = P.target - P.shown, st = Math.sign(d) * Math.max(1, Math.round(Math.abs(d) * Math.min(1, dt * 7))); P.shown = Math.abs(st) >= Math.abs(d) ? P.target : P.shown + st; P.key = ''; if (P.s != null && S) drawPlaque(P.s); busy = true; } }
   const sub = window.TW_fast ? 30 : 2, h = window.TW_fast ? .016 : dt / sub * slow;
   // lamps ease toward whoever is to play
@@ -716,13 +720,13 @@ function frame(now){
   { let mv = false; const w = reduced() ? 16 : 7.5; for (const k in look){ const d = lookT[k] - look[k]; if (Math.abs(d) > .0004 || Math.abs(lookV[k]) > .0004){ if (orbit && (k === 'yaw' || k === 'tilt')){ look[k] = lookT[k]; lookV[k] = 0; } else { const a = w * w * d - 2 * w * lookV[k]; lookV[k] += a * dt; look[k] += lookV[k] * dt; } mv = true; } else { look[k] = lookT[k]; lookV[k] = 0; } } if (mv){ busy = true; labelsDirty = true; } }
   if (Math.abs(par.x - par.tx) > .002 || Math.abs(par.z - par.tz) > .002){ const k = Math.min(1, dt * 4); par.x += (par.tx - par.x) * k; par.z += (par.tz - par.z) * k; busy = true; }
   for (let s = 0; s < sub; s++){
-    for (const o of tiles){ if (o.pendingHand && readyToXfer(o, now)) doXfer(o); if (step(o, h)) busy = true; }
-    for (const o of hand.values()) if (step(o, h)) busy = true;
+    for (const o of tiles){ if (o.pendingHand && readyToXfer(o, now)) doXfer(o); if (o.active) shadowDirty = 2; if (step(o, h)) busy = true; }
+    for (const o of hand.values()){ if (o.active) shadowDirty = 2; if (step(o, h)) busy = true; }
     // camera push (held still while a tile is being dragged)
     if (!(drag && drag.moved) && (Math.abs(push - pushT) > .0004 || Math.abs(pushV) > .0004)){ const a = 9 * (pushT - push) - 6 * pushV; pushV += a * h; push += pushV * h; busy = true; }
   }
   for (const o of tiles) if (o.pendingHand) busy = true;
-  if (fixtures(dt)) busy = true;
+  if (fixtures(dt)){ busy = true; shadowDirty = 2; }
   if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ settleV += (-140 * settle - 15 * settleV) * dt; settle += settleV * dt; busy = true; } else { settle = 0; settleV = 0; }
   if (flick > .004){ flick *= Math.exp(-dt * 4.5); spot.intensity = KEY_T * (1 + flick * .22); spot.color.copy(lampCol).lerp(warmCol, Math.min(1, flick * .8)); busy = true; } else if (flick){ flick = 0; spot.intensity = KEY_T; spot.color.copy(lampCol); }
   const drift = mode === 'home' && !reduced() && !window.TW_fast && !document.hidden;
@@ -734,8 +738,9 @@ function frame(now){
   window.TW_busy = busy;
   // hold the frame rate: give up shadow quality first, resolution last
   if (busy && !window.TW_fast && raw < 120){
-    if (qSkip > 0) qSkip--; else { qSum += raw; qN++; if (qN >= 50){ const avg = qSum / qN; qSum = 0; qN = 0; if (avg > 21 && window.TW_auto !== false){ if (tier > 0){ tier--; applyTier(); } else if (lowStep < 2){ lowStep++; applyTier(); } qSkip = 40; } } }
+    if (qSkip > 0) qSkip--; else { qSum += raw; qN++; if (qN >= 40){ const avg = qSum / qN; qSum = 0; qN = 0; if (avg > 20 && window.TW_auto !== false){ stepDown(); qSkip = 20; } } }
   }
+  driftOnly = drift && !busy && !needFrame;
   if (busy || needFrame || drift){ needFrame = false; requestAnimationFrame(frame); }
   else running = false;
   if (labelsDirty || busy) positionLabels();
@@ -746,16 +751,44 @@ function detectTier(){
   const mobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 820);
   const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || (mobile ? 4 : 8), maxTex = renderer.capabilities.maxTextureSize;
   window.TW_gpu = gpu;
-  if (/SwiftShader|llvmpipe|Software|Basic Render/i.test(gpu) || maxTex < 4096 || cores <= 2 || mem <= 2) return 0;
+  weakGpu = isWeak(gpu);
+  if (lowGuess() || maxTex < 4096) return 0;
   if (mobile) return cores >= 6 && mem >= 4 ? 1 : 0;
-  if (/Intel\(R\) (HD|UHD) Graphics|Mali-4|Adreno \(TM\) [3-5]/i.test(gpu)) return 1;
+  if (weakGpu || /Iris|Arc|Apple GPU|Adreno \(TM\) [3-5]/i.test(gpu) && cores <= 4) return 1;
   return cores >= 8 && mem >= 8 && maxTex >= 8192 ? 2 : 1;
 }
-/* three looks, chosen up front: High is soft filtered shadows at full resolution, Medium is plain soft shadows,
-   Low has contact shadows only and renders at a lower resolution. A slow device steps down a whole tier, never half of one. */
-function applyTier(){
+/* graphics built into the processor of an older or cheaper laptop (Intel HD and UHD, small Radeon parts) */
+const isWeak = gpu => /Intel|Mali|PowerVR|Adreno|Radeon\(TM\) (R[2-5]|Vega [3-8]\b)|Radeon Graphics|AMD Radeon\(TM\) Graphics/i.test(gpu) && !/Iris|Arc/i.test(gpu);
+/* a slow machine, known before the table is built: software drawing, a Chromebook, two cores or little memory */
+function lowGuess(gpu){
+  if (gpu == null) gpu = window.TW_gpu || '';
+  const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 8;
+  return /SwiftShader|llvmpipe|Software|Basic Render|PowerVR/i.test(gpu) || /CrOS/.test(navigator.userAgent) || cores <= 2 || mem <= 2;
+}
+function gpuName(){ // read once from a throwaway context, so the main one can be made with or without smoothing
+  try { const c = document.createElement('canvas'), g = c.getContext('webgl'); if (!g) return ''; const e = g.getExtension('WEBGL_debug_renderer_info'), n = e ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : ''; const l = g.getExtension('WEBGL_lose_context'); if (l) l.loseContext(); return n; } catch (e){ return ''; }
+}
+/* the learned setting: a machine that had to step down last time starts there, so it does not stutter again for the first minute */
+const PERF_KEY = 'tilewind.perf';
+function perfSaved(){ try { const o = JSON.parse(localStorage.getItem(PERF_KEY) || 'null'); return o && o.gpu === (window.TW_gpu || '') && o.w === Math.round(screen.width * (devicePixelRatio || 1)) ? o : null; } catch (e){ return null; } }
+function perfSave(){ try { localStorage.setItem(PERF_KEY, JSON.stringify({ gpu: window.TW_gpu || '', w: Math.round(screen.width * (devicePixelRatio || 1)), tier, px: pxCap })); } catch (e){} }
+function startPx(){ return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : 1; }
+/* when frames run slow: soft filtered shadows go first, then resolution a quarter step at a time down to one pixel per pixel,
+   then cast shadows and the glossy coats, then resolution again down to three quarters. Each step is a resize except the shadow ones. */
+function stepDown(){
+  const eff = Math.min(devicePixelRatio || 1, pxCap);
+  if (tier === 2){ tier = 1; applyTier(true); }
+  else if (eff > 1.01){ pxCap = Math.max(1, eff - .25); window.TW_px = pxCap; resize(); }
+  else if (tier === 1){ tier = 0; pxCap = Math.min(pxCap, 1); applyTier(true); }
+  else if (eff > .76){ pxCap = Math.max(.75, eff - .125); window.TW_px = pxCap; resize(); }
+  else return;
+  perfSave();
+}
+/* three looks: High is soft filtered shadows, Medium is plain soft shadows, Low has contact shadows only,
+   no clear coat or cloth sheen, and draws at one pixel per screen pixel or fewer. */
+function applyTier(keepPx){
   const cast = tier > 0;
-  pxCap = tier === 0 ? [1.5, 1.25, 1][lowStep] : 2;
+  if (!keepPx) pxCap = startPx();
   renderer.shadowMap.type = tier === 2 ? T3.VSMShadowMap : T3.PCFSoftShadowMap; renderer.shadowMap.needsUpdate = true;
   for (const l of [spot, hspot]){
     l.castShadow = cast; const big = l === spot && tier === 2 ? 2048 : l === spot ? 2048 : 1024;
@@ -763,18 +796,23 @@ function applyTier(){
     if (l.shadow.map){ l.shadow.map.dispose(); l.shadow.map = null; } if (l.shadow.mapPass){ l.shadow.mapPass.dispose(); l.shadow.mapPass = null; }
   }
   M.shadow.opacity = cast ? .5 : .78;
-  for (const sc of [scene, hscene]) sc.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
+  for (const sc of [scene, hscene]) sc.traverse(o => { if (o.material) [].concat(o.material).forEach(m => {
+    if (m.isMeshPhysicalMaterial){ const u = m.userData; if (u.cc == null){ u.cc = m.clearcoat; u.sh = m.sheen; } m.clearcoat = cast ? u.cc : 0; m.sheen = cast ? u.sh : 0; }
+    m.needsUpdate = true; }); });
+  shadowDirty = 2;
   window.TW_quality = tier; window.TW_px = pxCap;
   resize();
 }
-function setTier(t){ if (!ok) return; if (t === 'auto' || t == null){ tier = detectTier(); window.TW_auto = true; } else { tier = +t; window.TW_auto = false; } lowStep = 0; applyTier(); }
+function setTier(t){ if (!ok) return; if (t === 'auto' || t == null){ tier = detectTier(); window.TW_auto = true; try { localStorage.removeItem(PERF_KEY); } catch (e){} } else { tier = +t; window.TW_auto = false; } applyTier(); }
 const NOGL = /[?&]nogl=1/.test(location.search); // test only: run every motion but skip drawing, for many windows on one machine
 function draw(){
   if (NOGL){ scene.updateMatrixWorld(); hscene.updateMatrixWorld(); cam.updateMatrixWorld(); hcam.updateMatrixWorld(); return; }
   renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
   renderer.clear(true, true, true);
-  renderer.render(scene, cam);
-  if (handH > 0){ renderer.clearDepth(); renderer.render(hscene, hcam); }
+  // shadows are drawn again only when something that casts one has moved; a camera move reuses them
+  const sh = shadowDirty > 0; if (sh) shadowDirty--;
+  renderer.shadowMap.needsUpdate = sh; renderer.render(scene, cam);
+  if (handH > 0){ renderer.clearDepth(); renderer.shadowMap.needsUpdate = sh; renderer.render(hscene, hcam); }
 }
 
 /* ---------- moving tiles between the table and the rack ---------- */
@@ -1240,7 +1278,7 @@ function renderTileImages(n = 42){
   renderer.setClearColor(0x000000, 0);
   for (const end = Math.min(42, tileT + n); tileT < end; tileT++){
     m.face.geometry = faceGeos[tileT];
-    renderer.setViewport(0, 0, iw, ih); renderer.clear(); renderer.render(sc, c);
+    renderer.setViewport(0, 0, iw, ih); renderer.clear(); renderer.shadowMap.needsUpdate = true; renderer.render(sc, c);
     IMG[tileT] = canvas.toDataURL('image/png');
   }
   sc.remove(m.g); renderer.setPixelRatio(oldPR); renderer.toneMappingExposure = oldEx; renderer.setClearColor(0x000000, 1);
@@ -1254,12 +1292,16 @@ function renderTileImages(n = 42){
 async function init(host){
   try {
     canvas = document.createElement('canvas'); canvas.id = 'gl'; host.appendChild(canvas);
-    renderer = new T3.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    const qs = new URLSearchParams(location.search).get('q'), qset = (typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto') ? +settings.quality : null;
+    const g0 = gpuName(), aa = new URLSearchParams(location.search).get('aa'), low = aa != null ? aa === '0' : qs != null ? +qs === 0 : qset != null ? qset === 0 : lowGuess(g0) || isWeak(g0) && (devicePixelRatio || 1) >= 1.25;
+    renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: true, powerPreference: 'high-performance' }); // a slow machine, or built-in graphics on a sharp screen, skips edge smoothing: it costs about a third of the frame and shows little
+    window.TW_aa = !low;
   } catch (e){ return false; }
   renderer.outputColorSpace = T3.SRGBColorSpace; renderer.toneMapping = T3.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T3.PCFSoftShadowMap; renderer.autoClear = false;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T3.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.autoClear = false;
     W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(W, H, false);
   { const q = (typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto') ? +settings.quality : null, u = new URLSearchParams(location.search).get('q'); tier = u != null ? +u : q != null ? q : detectTier(); window.TW_auto = u == null && q == null; }
+  const learned = window.TW_auto ? perfSaved() : null;
   performance.mark('tw-i0');
   await document.fonts.load("40px TWbrush", '東'); await document.fonts.load("40px TWserif", '1'); await document.fonts.load("600 40px TWdisplay", 'You 1'); await document.fonts.load("40px TWbody", 'a');
   const tick = async p => { if (window.TWprog) TWprog(p); await new Promise(r => setTimeout(r, 0)); };
@@ -1280,8 +1322,8 @@ async function init(host){
   performance.mark('tw-env'); await tick(86);
   buildTable(); buildRoom(); buildRack(); buildTiles();
   performance.mark('tw-build'); await tick(94);
-  ok = true; applyTier(); performance.mark('tw-tier');
-  window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game'){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(); });
+  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = learned.px; applyTier(true); } else applyTier(); performance.mark('tw-tier');
+  window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game'){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
   window.addEventListener('resize', resize);
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp);
@@ -1363,5 +1405,5 @@ function pointXY(x, z, y = 0){ return screenXY(cam, x, y, z); }
 /* where the next tile will be drawn from, so the count can sit beside it */
 function plaqueXY(s){ const P = plaques[s]; if (!P || !P.g.visible) return null; return screenXY(cam, P.g.position.x, P.g.position.y, P.g.position.z); }
 function wallXY(){ if (!S || !S.wall || !S.wall.length) return null; const o = tiles[S.wall[0].id]; if (!o || !o.g.visible) return null; const q = o.tgt || o.pos; return screenXY(cam, q.x, q.y + .9, q.z); }
-return { lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * 1.1; if (lamp) flick = 1; wake(); }, resize, setTier, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
+return { lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * 1.1; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
 })();
