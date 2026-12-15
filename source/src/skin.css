@@ -465,3 +465,7 @@ svg.ic{stroke-width:2}
 .paper .tbtn.prime{border-radius:4px;background:#962A22;letter-spacing:.06em;box-shadow:inset 0 0 0 1px rgba(232,198,120,.6),inset 0 0 0 4px #962A22,inset 0 0 0 5px rgba(232,198,120,.25),0 6px 14px rgba(0,0,0,.25)}
 .paper .tbtn.prime:active{transform:translateY(1px)}
 .nearmiss{border-radius:0;background:rgba(150,42,34,.06);border-left:2px solid #962A22}
+/* the Low look (school laptops, older phones): no live SVG roughening over text that is moving or being wiped in.
+   Each such frame was a noise field computed afresh on the processor; the strokes keep their shape, with clean edges */
+.lite .stroke{filter:none}
+.lite .brush svg{filter:none}

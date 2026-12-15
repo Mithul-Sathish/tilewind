@@ -40,7 +40,7 @@ function placeTags(){
   const wt = $('#wallTag'); if (!wt) return;
   const show = false && S && S.turn !== -1 // v11: the count lives on the marker at the centre && S.mode !== 'lesson' && S.wall && S.wall.length > 0 && !V.dealing();
   const p = show ? V.wallXY() : null;
-  if (!p || p.y > innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--handH')) || 0) - 30){ wt.hidden = true; }
+  if (!p || p.y > innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--handH')) || 0) - 30){ if (!wt.hidden) wt.hidden = true; } // this runs every frame the table moves: write only what changes
   else {
     wt.hidden = false; const n = S.wall.length;
     if (wt._n !== n){ wt._n = n; wt.innerHTML = `${ICON.wall}${n}`; wt.title = n + ' tiles left'; wt.style.color = n <= 12 ? '#FFC2A8' : ''; }
@@ -55,7 +55,7 @@ function placeSeatTags(){
     const el = $('#seatTag' + s); if (!el) continue;
     const p = S && S.turn !== -1 && S.mode !== 'lesson' && S.players && !V.dealing() ? V.plaqueXY(s) : null;
     const off = p && (s === 1 ? p.x > innerWidth - 24 : p.x < 24);
-    if (!off){ el.hidden = true; continue; }
+    if (!off){ if (!el.hidden) el.hidden = true; continue; }
     el.hidden = false; const pl = S.players[s], w = (s - S.dealer + 4) % 4;
     const key = [pl.name, pl.score, w, S.turn === s].join();
     if (el._k !== key){ el._k = key; el.innerHTML = `<i style="background:${SEAT[s].lac}">${WIND_HAN[w]}</i><span>${pl.name}</span><b>${pl.score}</b>`; el.style.background = '#16110D'; el.style.color = '#CFAE66'; el.classList.toggle('on', S.turn === s); }
