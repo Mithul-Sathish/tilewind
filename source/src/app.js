@@ -228,6 +228,7 @@ function renderRecent(){
 function placeFollowers(){
   const nw = $('#newest'); if (!nw) return;
   let n = S && S.newest && S.turn !== -1 ? S.newest : null;
+  if (n && V.flying(n.id)) n = null; // the copy appears once the throw has landed, so only one thing moves at a time
   if (n && !S.claimWin && V.tilePx(n.id) >= 26) n = null; // v11: a throw you can read on the table is not copied over it; the copy comes back when it can be claimed or the table is small
   if (!n){ if (!nw.hidden){ fadeHide(nw, 160); nw._k = ''; } return; }
   const px = V.tilePx(n.id), w = Math.round(Math.max(44, Math.min(70, px * 1.55))), k = n.id + ':' + w + ':' + !!S.claimWin + settings.helpers;

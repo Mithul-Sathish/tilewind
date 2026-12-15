@@ -134,7 +134,7 @@ async function playHand(st){
       if (p.isHuman) noteNew(tile.id);
       if (p.isHuman) snd('draw'); else if (S.mode === 'net') NET.fx('snd', { sk: 'draw' }, turn);
       render();
-      if (!p.isHuman && !NET.live(turn)) await sleep(think * .45);
+      if (!p.isHuman && !NET.live(turn)){ await sleep(think * .45); await V.whenLanded(tile.id, 700); } // the drawn tile is in the hand before it can be thrown
     } else render();
     const so = selfOptions(turn, needDraw);
     let action;

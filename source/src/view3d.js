@@ -7,7 +7,6 @@
 const V = (() => {
 const T3 = window.THREE;
 const TW = 1, TL = 1.33, TH = 0.7, DEG = Math.PI / 180;
-const K_SPRING = 300, C_DAMP = 26;
 let renderer = null, canvas = null, W = 1, H = 1, handH = 0, stripH = 0, rows = 1, ok = false, mode = 'none';
 let slowUntil = 0, tier = 1, qN = 0, qSum = 0, qSkip = 40, pxCap = 2, theme = null, weakGpu = false, shadowDirty = 2, driftOnly = false, lastDraw = 0;
 const par = { x: 0, z: 0, tx: 0, tz: 0 };
@@ -527,29 +526,62 @@ function layoutRack(){
   if (rows === 2){ const b = rackBar(len); b.position.set(0, .98, -1.3); const riser = new T3.Mesh(roundedBox(len, .98, 1.2, 2, .06), M.rack); riser.position.set(0, .49, -1.3); riser.castShadow = riser.receiveShadow = true; rackGroup.add(riser); rackBars.push(riser); rackGroup.add(b); rackBars.push(b); }
 }
 
-/* ---------- springs ---------- */
+/* ---------- motion: authored tweens ----------
+   Every move is a short, timed tween with a fixed ease: no springs, no overshoot, no wobble. A path is one of
+   'line'   straight, eased in and out (small nudges, re-sorts, the wall settling)
+   'lift'   straight over the cloth with a low hump, turning on the way (a throw, a claim, a hand laid open)
+   'under'  sinks into the table where it is and rises where it goes, like an automatic table (to or from the wall)
+   'sink'   down into the table and stays there (the tiles being washed)
+   A tile that is retargeted mid-move starts its new tween from where it is. Anything that sets o.tgt directly
+   (a drag, a hover) is followed with an exponential ease that never passes its mark. */
+const Y_UNDER = -1.25, RACK_DROP = 2.7;
+const EASE = {
+  io: u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2,
+  out: u => 1 - Math.pow(1 - u, 3),
+  soft: u => 1 - Math.pow(1 - u, 2),
+  in: u => u * u
+};
+const tq = new T3.Quaternion(), tq2 = new T3.Quaternion();
+function quatOf(rx, ry, rz, q){ tmpE.set(rx, ry, rz, 'YXZ'); return q.setFromEuler(tmpE); }
 function setTarget(o, p, opts = {}){
   const prev = o.tgt;
   o.tgt = p; o.active = true;
   // unwrap angles so a tile turns the short way round
   for (const k of ['rx', 'ry', 'rz']){ const cur = o.rot[k === 'rx' ? 'x' : k === 'ry' ? 'y' : 'z']; p[k] += Math.round((cur - p[k]) / (2 * Math.PI)) * 2 * Math.PI; }
-  const vias = [], d = Math.hypot(p.x - o.pos.x, p.z - o.pos.z);
-  if (opts.arc && d > 1.2) vias.push({ x: (o.pos.x + p.x) / 2, y: Math.max(o.pos.y, p.y) + 1.1 + Math.min(d * .07, 1.1), z: (o.pos.z + p.z) / 2, r: .6 });
-  if (opts.hop) vias.push({ x: p.x, y: p.y + 1.05, z: p.z, r: .55 });
-  if (opts.slide && d > 1.2){ const s2 = .34 * (p.sc || 1); vias.push({ x: p.x - (p.x - o.pos.x) / d * s2, y: p.y + .025, z: p.z - (p.z - o.pos.z) / d * s2, r: .09, touch: true }); }
-  o.vias = vias.length ? vias : null; o.via = o.vias ? o.vias[0] : null;
   o.landSnd = opts.snd || null;
   o.wait = opts.wait || 0;
-  if (!prev && !opts.keepPos) snap(o);
+  o.via = null;
+  if (!prev && !opts.keepPos){ o.tw = null; snap(o); wake(); return; }
+  const rm = reduced(), d = Math.hypot(p.x - o.pos.x, p.y - o.pos.y, p.z - o.pos.z);
+  let path = opts.path || (opts.arc || opts.hop ? 'lift' : 'line');
+  if (o.pos.y < -.05 && p.y >= 0) path = 'under'; // it is hidden under the cloth: it can only come up where it goes
+  const flips = Math.cos(o.rot.x) * Math.cos(p.rx) < -.3 || Math.abs(Math.cos(o.rot.x) - Math.cos(p.rx)) > .6; // turning over, or standing up / lying down
+  if (path === 'lift' && !flips && !opts.lift && Math.hypot(p.x - o.pos.x, p.z - o.pos.z) < 1) path = 'line'; // a small step (a tile raised, a lifted discard) just moves
+  let lift = opts.lift != null ? opts.lift : path === 'lift' ? Math.min(1, .3 + d * .045) : 0;
+  if (flips && path !== 'under' && path !== 'sink') lift = Math.max(lift, .55); // room to turn without cutting the cloth
+  let dur = opts.dur || (path === 'line' ? Math.min(.3, .16 + d * .025) : path === 'lift' ? Math.min(.38, .25 + d * .012) : path === 'sink' ? .22 : 0);
+  const tw = { path, t: 0, ease: opts.ease || (path === 'sink' ? 'in' : 'io'), p0: o.pos.clone(), q0: quatOf(o.rot.x, o.rot.y, o.rot.z, new T3.Quaternion()), s0: o.sc, lift: rm ? Math.min(lift, .6) : lift, rEnd: opts.rEnd || .8 };
+  if (path === 'under'){
+    tw.ts = o.pos.y < -.05 || !o.g.visible ? 0 : (opts.sinkDur || .16); tw.th = opts.dwell || 0; tw.tr = opts.riseDur || .24;
+    dur = tw.ts + tw.th + tw.tr;
+  }
+  if (rm){ dur *= .6; if (tw.th) tw.th *= .3; }
+  tw.dur = Math.max(.05, path === 'under' ? tw.ts + tw.th + tw.tr : dur);
+  o.tw = tw;
   wake();
 }
 function snap(o){
-  const p = o.tgt; o.pos.set(p.x, p.y, p.z); o.rot.set(p.rx, p.ry, p.rz); o.sc = p.sc; o.vel.set(0, 0, 0); o.rvel.set(0, 0, 0); o.sv = 0; o.via = null; o.vias = null; apply(o);
+  const p = o.tgt; o.pos.set(p.x, p.y, p.z); o.rot.set(p.rx, p.ry, p.rz); o.sc = p.sc; o.vel.set(0, 0, 0); o.rvel.set(0, 0, 0); o.sv = 0; o.via = null; o.vias = null; o.tw = null; apply(o);
 }
 function apply(o){
   o.g.position.copy(o.pos); o.g.rotation.set(o.rot.x, o.rot.y, o.rot.z, 'YXZ'); o.g.scale.setScalar(o.sc);
+  if (o.fx){ // a press or a shake, added on top of where the tile is
+    const f = o.fx, u = Math.min(1, f.t / f.dur);
+    if (f.kind === 'shake') o.g.position.x += Math.sin(u * Math.PI * 4) * (1 - u) * .07;
+    else o.g.position.y += Math.sin(u * Math.PI) * .09;
+  }
   if (o.shadow){
-    const show = o.g.visible && o.tgt && o.tgt.y < 1.0 && o.pos.y < 3;
+    const show = o.g.visible && o.tgt && o.tgt.y < 1.0 && o.pos.y < 3 && o.pos.y > .2;
     o.shadow.visible = !!show;
     if (show){
       const standing = Math.abs(Math.cos(o.rot.x)) < .5;
@@ -557,7 +589,7 @@ function apply(o){
       o.shadow.position.set(o.pos.x + lift * .32, .006, o.pos.z + lift * .22); o.shadow.rotation.set(-Math.PI / 2, o.rot.y, 0, 'YXZ');
       o.shadow.scale.set(o.sc * 1.0, o.sc * (standing ? .62 : 1), 1);
       o.shadow.visible = lift < 2.6;
-      o.shadow.scale.multiplyScalar(1 + lift * .38);
+      o.shadow.scale.multiplyScalar(lift < .9 ? 1 + lift * .3 : 1.27 * (2.6 - lift) / 1.7); // grows in as a tile comes down, never pops
     }
   }
 }
@@ -565,27 +597,48 @@ let landClock = 0;
 function landed(o){
   const k = o.landSnd; o.landSnd = null; if (!k) return;
   const now = performance.now(); if (now - landClock > 28){ snd(k); landClock = now; }
-  if (k === 'pung' || k === 'kong' || k === 'chow'){ if (!reduced()){ settleV -= (k === 'chow' ? .45 : k === 'kong' ? 1 : .8) * 1.1; if (k === 'kong') flick = 1; } }
+  if (k === 'kong' && !reduced()){ settleV -= .25; flick = .6; } // only a kong gets a touch of weight; a pung or chow lands on its sound alone
+}
+function handOver(o){ // your tile leaves the rack: the table takes it over where it is on the screen
+  const pm = o.pendingMain, h = hand.get(o.id); o.pendingMain = null;
+  if (h && h.g.visible){ fromHandToMain(h, o); h.g.visible = false; h.active = false; h.tgt = null; h.tw = null; }
+  o.g.visible = !pm.hide; o.tgt = null; o.where = 'main'; o.zone = pm.zone;
+  setTarget(o, pm.pose, pm.opts);
 }
 function step(o, dt){
   if (!o.active) return false;
   if (o.wait > 0){ o.wait -= dt; return true; }
-  const rm = reduced(), K = rm ? 640 : K_SPRING, C = rm ? 50 : C_DAMP;
-  const p = o.via || o.tgt, k = o.via ? (o.via.touch ? K * 1.5 : K * .7) : K;
-  const ax = k * (p.x - o.pos.x) - C * o.vel.x, ay = k * (p.y - o.pos.y) - C * o.vel.y, az = k * (p.z - o.pos.z) - C * o.vel.z;
-  o.vel.x += ax * dt; o.vel.y += ay * dt; o.vel.z += az * dt;
-  o.pos.addScaledVector(o.vel, dt);
-  const t = o.tgt;
-  const rx = K * (t.rx - o.rot.x) - C * o.rvel.x, ry = K * (t.ry - o.rot.y) - C * o.rvel.y, rz = K * (t.rz - o.rot.z) - C * o.rvel.z;
-  o.rvel.x += rx * dt; o.rvel.y += ry * dt; o.rvel.z += rz * dt; o.rot.addScaledVector(o.rvel, dt);
-  o.sv += (K * (t.sc - o.sc) - C * o.sv) * dt; o.sc += o.sv * dt;
-  if (o.via && Math.hypot(o.via.x - o.pos.x, o.via.y - o.pos.y, o.via.z - o.pos.z) < o.via.r){ const was = o.via; o.vias.shift(); o.via = o.vias[0] || null; if (was.touch) landed(o); }
-  if (o.glow !== o.glowT){ o.glow += (o.glowT - o.glow) * Math.min(1, dt * 14); if (Math.abs(o.glow - o.glowT) < .002) o.glow = o.glowT; if (o.mats[0].emissive){ o.mats[0].emissive.setRGB(o.glow, o.glow * .93, o.glow * .82); o.fmat.emissive.setRGB(o.glow, o.glow * .93, o.glow * .82); } }
-  const err = Math.abs(t.x - o.pos.x) + Math.abs(t.y - o.pos.y) + Math.abs(t.z - o.pos.z) + Math.abs(t.rx - o.rot.x) + Math.abs(t.ry - o.rot.y) + Math.abs(t.rz - o.rot.z) + Math.abs(t.sc - o.sc);
-  const spd = o.vel.length() + o.rvel.length() + Math.abs(o.sv);
-  if (o.landSnd && !o.via && err < .05 && t.y < 1.5) landed(o);
-  if (!o.via && err < .0015 && spd < .004 && o.glow === o.glowT){ snap(o); o.active = false; return false; }
-  apply(o); return true;
+  if (o.pendingMain){ handOver(o); labelsDirty = true; }
+  const t = o.tgt; let moving = false;
+  if (o.fx){ o.fx.t += dt; if (o.fx.t >= o.fx.dur) o.fx = null; moving = true; }
+  const tw = o.tw;
+  if (tw && t){
+    tw.t += dt; const u = Math.min(1, tw.t / tw.dur);
+    if (tw.path === 'under'){
+      const ts = tw.ts, tr = tw.tr, rise0 = ts + tw.th;
+      if (tw.t < ts){ const k = EASE.in(tw.t / ts); o.pos.set(tw.p0.x, tw.p0.y + (Y_UNDER - tw.p0.y) * k, tw.p0.z); }
+      else if (tw.t < rise0){ o.pos.set(t.x, Y_UNDER, t.z); o.rot.set(t.rx, t.ry, t.rz); o.sc = t.sc; }
+      else { const k = EASE.out(Math.min(1, (tw.t - rise0) / tr)); o.pos.set(t.x, Y_UNDER + (t.y - Y_UNDER) * k, t.z); o.rot.set(t.rx, t.ry, t.rz); o.sc = t.sc; }
+    } else {
+      const e = EASE[tw.ease](u), p0 = tw.p0;
+      o.pos.set(p0.x + (t.x - p0.x) * e, p0.y + (t.y - p0.y) * e + tw.lift * 4 * e * (1 - e), p0.z + (t.z - p0.z) * e);
+      const er = EASE[tw.ease](Math.min(1, u / tw.rEnd));
+      tq.copy(tw.q0).slerp(quatOf(t.rx, t.ry, t.rz, tq2), er); tmpE.setFromQuaternion(tq, 'YXZ'); o.rot.set(tmpE.x, tmpE.y, tmpE.z);
+      o.sc = tw.s0 + (t.sc - tw.s0) * e;
+    }
+    if (u >= 1){ snap(o); landed(o); labelsDirty = true; } else moving = true;
+  } else if (t){
+    // following a target set directly (a drag, a hover): ease toward it, never past it
+    const k = 1 - Math.exp(-dt * (drag && drag.id === o.id ? 26 : 18));
+    o.pos.x += (t.x - o.pos.x) * k; o.pos.y += (t.y - o.pos.y) * k; o.pos.z += (t.z - o.pos.z) * k;
+    o.rot.x += (t.rx - o.rot.x) * k; o.rot.y += (t.ry - o.rot.y) * k; o.rot.z += (t.rz - o.rot.z) * k; o.sc += (t.sc - o.sc) * k;
+    const err = Math.abs(t.x - o.pos.x) + Math.abs(t.y - o.pos.y) + Math.abs(t.z - o.pos.z) + Math.abs(t.rx - o.rot.x) + Math.abs(t.ry - o.rot.y) + Math.abs(t.rz - o.rot.z) + Math.abs(t.sc - o.sc);
+    if (err > .001) moving = true; else { o.pos.set(t.x, t.y, t.z); o.rot.set(t.rx, t.ry, t.rz); o.sc = t.sc; if (o.landSnd) landed(o); }
+  }
+  if (o.glow !== o.glowT){ o.glow += (o.glowT - o.glow) * Math.min(1, dt * 14); if (Math.abs(o.glow - o.glowT) < .002) o.glow = o.glowT; if (o.mats[0].emissive){ o.mats[0].emissive.setRGB(o.glow, o.glow * .93, o.glow * .82); o.fmat.emissive.setRGB(o.glow, o.glow * .93, o.glow * .82); } moving = true; }
+  apply(o);
+  if (!moving){ o.active = false; return false; }
+  return true;
 }
 
 /* ---------- camera ---------- */
@@ -704,7 +757,7 @@ function frame(now){
   if (flipF >= 0){ shadowDirty = 2; flipF += dt / .62; if (flipF >= .5 && flipWind != null){ marker.key = ''; flipWind = null; drawMarker(true); } if (flipF >= 1){ flipF = -1; marker.g.rotation.x = 0; marker.g.position.y = 0; } else { marker.g.rotation.x = Math.sin(flipF * Math.PI) * Math.PI / 2; marker.g.position.y = Math.sin(flipF * Math.PI) * .9; } busy = true; }
   for (const P of plaques){ if (P.flipF != null){ shadowDirty = 2; P.flipF += dt / .5; if (P.flipF >= .5 && P.wind !== P.flipTo){ P.wind = P.flipTo; P.key = ''; if (S) drawPlaque(P.s); } if (P.flipF >= 1){ P.flipF = null; P.g.rotation.x = 0; } else P.g.rotation.x = Math.sin(P.flipF * Math.PI) * Math.PI / 2 * (P.s === 0 ? -1 : 1); busy = true; } }
   for (const P of plaques){ if (P.shown != null && P.shown !== P.target){ const d = P.target - P.shown, st = Math.sign(d) * Math.max(1, Math.round(Math.abs(d) * Math.min(1, dt * 7))); P.shown = Math.abs(st) >= Math.abs(d) ? P.target : P.shown + st; P.key = ''; if (P.s != null && S) drawPlaque(P.s); busy = true; } }
-  const sub = window.TW_fast ? 30 : 2, h = window.TW_fast ? .016 : dt / sub * slow;
+  const sub = window.TW_fast ? 30 : 1, h = window.TW_fast ? .016 : dt / sub * slow; // tweens are timed, so one step a frame is exact
   // lamps ease toward whoever is to play
   if (Math.abs(warm - warmT) > .004 || Math.abs(turnI - turnIT) > .004 || turnPos.distanceToSquared(turnPosT) > .0004){
     const k = Math.min(1, dt * 5); warm += (warmT - warm) * k; turnI += (turnIT - turnI) * k; turnPos.lerp(turnPosT, k);
@@ -727,7 +780,7 @@ function frame(now){
   }
   for (const o of tiles) if (o.pendingHand) busy = true;
   if (fixtures(dt)){ busy = true; shadowDirty = 2; }
-  if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ settleV += (-140 * settle - 15 * settleV) * dt; settle += settleV * dt; busy = true; } else { settle = 0; settleV = 0; }
+  if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ settleV += (-140 * settle - 23.7 * settleV) * dt; settle += settleV * dt; busy = true; } else { settle = 0; settleV = 0; }
   if (flick > .004){ flick *= Math.exp(-dt * 4.5); spot.intensity = KEY_T * (1 + flick * .22); spot.color.copy(lampCol).lerp(warmCol, Math.min(1, flick * .8)); busy = true; } else if (flick){ flick = 0; spot.intensity = KEY_T; spot.color.copy(lampCol); }
   const drift = mode === 'home' && !reduced() && !window.TW_fast && !document.hidden;
   { const tgt = drift ? Math.sin(now / 11000) * (W < H ? .12 : .3) : 0, d = tgt - homeYaw; if (Math.abs(d) > .0004){ homeYaw += d * Math.min(1, dt * (drift ? 3 : 2.4)); if (!drift) busy = true; } else homeYaw = tgt; }
@@ -821,14 +874,6 @@ const fHand = () => (handH / 2) / Math.tan(hcam.fov * DEG / 2);
 function screenOf(camera, p){ tmpV.copy(p).project(camera); return tmpV.clone(); }
 function rayPoint(camera, ndc, dist){ const p = new T3.Vector3(ndc.x, ndc.y, .5).unproject(camera); return camera.position.clone().add(p.sub(camera.position).normalize().multiplyScalar(dist)); }
 function relQuat(fromCam, toCam, q){ return toCam.quaternion.clone().multiply(fromCam.quaternion.clone().invert()).multiply(q); }
-function fromMainToHand(m, h){
-  m.g.updateMatrixWorld();
-  const ndc = screenOf(cam, m.pos), d = cam.position.distanceTo(m.pos) * fHand() / fMain();
-  const p = rayPoint(hcam, ndc, d), q = relQuat(cam, hcam, m.g.quaternion);
-  tmpE.setFromQuaternion(q, 'YXZ');
-  h.pos.copy(p); h.rot.set(tmpE.x, tmpE.y, tmpE.z); h.sc = m.sc * 1.0; h.vel.set(0, 0, 0); h.rvel.set(0, 0, 0); h.sv = 0; h.via = null;
-  apply(h);
-}
 function fromHandToMain(h, m){
   h.g.updateMatrixWorld();
   const ndc = screenOf(hcam, h.pos), d = hcam.position.distanceTo(h.pos) * fMain() / Math.max(1, fHand());
@@ -838,10 +883,13 @@ function fromHandToMain(h, m){
   apply(m);
 }
 function doXfer(o){
-  const h = handTile(o.id);
-  if (o.pendingHand){ fromMainToHand(o, h); h.vel.copy(o.vel).multiplyScalar(fHand() / Math.max(1, fMain()) * .4); o.g.visible = false; o.shadow.visible = false; o.active = false; h.g.visible = true; h.tgt = null; const pz = o.pendingHand; o.pendingHand = null; setTarget(h, pz, { keepPos: true, snd: dealPhase === 2 ? null : 'place' }); }
+  // the tile has gone down into the table; it comes up into the rack from below the screen's edge
+  const h = handTile(o.id), pz = o.pendingHand; o.pendingHand = null;
+  o.g.visible = false; o.shadow.visible = false; o.active = false; o.tw = null;
+  h.g.visible = true; h.tgt = Object.assign({}, pz, { y: pz.y - RACK_DROP }); snap(h); h.tgt = null;
+  setTarget(h, pz, { keepPos: true, path: 'line', ease: 'out', dur: .26, snd: dealPhase === 2 ? 'deal' : 'place' });
 }
-const readyToXfer = (o, now) => o.pendingHand && o.wait <= 0 && !o.via && (now > o.exitBy || (o.tgt && Math.abs(o.tgt.x - o.pos.x) + Math.abs(o.tgt.y - o.pos.y) + Math.abs(o.tgt.z - o.pos.z) < 1.1));
+const readyToXfer = (o, now) => o.pendingHand && o.wait <= 0 && (!o.tw || now > o.exitBy);
 
 /* ---------- page elements that follow the table ---------- */
 let labelsDirty = true;
@@ -856,58 +904,63 @@ function rackOrder(){
   return { ids: placed.concat(loose), loose: loose.length };
 }
 /* ---------- reading the game state ----------
-   Every tile is always somewhere on the table: in the wall, a hand, a set, the discards, or in the pile while the tiles are washed.
-   Nothing appears or vanishes; a tile that changes place travels there. Deal phases:
-   'wash'  every tile face down, swept into the middle and turned over by hand
-   1       the wall is built from the pile, stack by stack
-   2       tiles go out in fours to each seat; yours land face down on the rack in the order dealt
-   3       your tiles stand up, one after another
+   Every tile is always somewhere on the table: in the wall, a hand, a set, the discards, or under the cloth while the tiles
+   are washed, as in an automatic table. Nothing pops in or out; a tile that changes place travels there. Deal phases:
+   'wash'  every tile goes down into the table where it lies
+   1       the wall comes up, in one wave round the table
+   2       tiles go out in fours to each seat: two stacks go down, four tiles come up in that seat's row; yours rise into the rack
    4       your tiles slide into order
    0       play */
-let lastHandKey = null, dealPhase = 0, lastDiscardId = null, washTurn = 0, dealOrder = null;
+let lastHandKey = null, dealPhase = 0, lastDiscardId = null, dealOrder = null;
 const rimOn = new Set();
 const RMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 const reduced = () => RMQ.matches;
-/* the pile while the tiles are washed: a loose ring around the marker, every tile face down at its own angle */
-const WASH = (() => {
-  const out = [];
-  for (let r = 3.3; out.length < 220 && r < 10.6; r += 1.42){
-    const n = Math.floor(2 * Math.PI * r / 1.5);
-    for (let k = 0; k < n; k++){ const a = k / n * 2 * Math.PI + r; out.push({ r, a }); }
-  }
-  return out;
-})();
-function washPose(id, turn){
-  const k = Math.floor(rand(id * 7.3 + 1.1 + Math.floor(washTurn / 2) * 3.7) * WASH.length), sl = WASH[(k + id * 37) % WASH.length];
-  const a = sl.a + turn * .55 + (rand(id + 3.3) - .5) * .25, r = sl.r + (rand(id * 1.9 + turn) - .5) * .5;
-  return { x: Math.cos(a) * r, y: LIE + rand(id * 2.1) * .02, z: Math.sin(a) * r * .92, rx: DOWN, ry: rand(id * 5.1 + turn) * Math.PI * 2, rz: 0, sc: 1 };
-}
 /* the deal goes out in packets of four: three rounds of four to each seat, then one each */
 function packetOf(i){
   if (i >= 52) return { p: 16 + (i - 52), q: 0 };
   const r = Math.floor(i / 4), k = i % 4;
   return r < 12 ? { p: Math.floor(r / 4) * 4 + k, q: r % 4 } : { p: 12 + k, q: 0 };
 }
-const DEAL_GAP = .072; // seconds between packets
-function exitPose(x){ return { x: Math.max(-8, Math.min(8, x * .7)), y: 2.4, z: 12.8, rx: 52 * DEG, ry: 0, rz: 0, sc: 1 }; }
-let lastMeldKey = new Map(), lastRackIdx = new Map();
+const DEAL_GAP = .075; // seconds between packets
+/* the wall is face down, so while it is built and dealt the tiles that go out can stand in the order they will be taken:
+   each packet then leaves the wall as two whole stacks, in turn, the way a real deal does */
+function dealSlots(){
+  const m = new Map(); if (!S.dealt) return m;
+  const ids = [...S.dealt.keys()].filter(id => S.slot.has(id));
+  const slots = ids.map(id => S.slot.get(id)).sort((a, b) => a - b);
+  const pk = id => { const d = packetOf(S.dealt.get(id)); return d.p * 8 + d.q; };
+  ids.sort((a, b) => pk(a) - pk(b) || S.dealt.get(a) - S.dealt.get(b)).forEach((id, j) => m.set(id, slots[j]));
+  return m;
+}
+let lastMeldKey = new Map(), lastRackIdx = new Map(), arrive = new Map(), arriveN = 0;
+/* how a tile travels from one kind of place to another: to or from the wall it goes down into the table and comes up
+   where it is wanted; within one place it slides; between places on the cloth it lifts a little and glides */
+function pathOf(z0, z1){
+  if (z1 === 'pile') return 'sink';
+  if (!z0 || z0 === 'pile') return 'under';
+  if ((z0 === 'wall') !== (z1 === 'wall')) return 'under';
+  if (z0 === z1 && z1 !== 'lay') return 'line';
+  return 'lift';
+}
 function sync(){
   if (!ok || mode !== 'game' || !S || !S.slot) return;
-  const want = new Map(); // id -> {where, pose, arc, snd, wait, slide}
+  const want = new Map(); // id -> {where, zone, pose, snd, wait, dwell}
   const key = S.handNo + ':' + S.dealer + ':' + S.slotKey;
   const fresh = key !== lastHandKey;
-  if (fresh){ lastHandKey = key; pushT = 0; lastMeldKey = new Map(); }
+  if (fresh){ lastHandKey = key; pushT = 0; lastMeldKey = new Map(); arrive = new Map(); arriveN = 0; }
   const lesson = S.mode === 'lesson', rm = reduced();
   if (dealPhase === 'wash'){
-    for (const o of tiles) want.set(o.id, { where: 'main', pose: washPose(o.id, washTurn & 1), wait: rm ? 0 : rand(o.id * 3.1) * .22, snd: null });
+    for (const o of tiles) want.set(o.id, { where: 'main', zone: 'pile', pose: null, snd: null });
   } else {
     // the wall, with single tiles dropping to the bottom of their stack
-    const stackCount = new Array(72).fill(0), stackOf = new Map();
+    const stackCount = new Array(72).fill(0), stackOf = new Map(), vs = dealPhase === 1 || dealPhase === 2 ? dealSlots() : null;
     const wallIds = dealPhase === 1 ? [...S.slot.keys()] : S.wall.map(x => x.id);
-    for (const id of wallIds){ const st = slotStack(S.slot.get(id), S.dealer, S.handNo); stackCount[st.g]++; stackOf.set(id, st); }
+    for (const id of wallIds){ const st = slotStack(vs && vs.has(id) ? vs.get(id) : S.slot.get(id), S.dealer, S.handNo); stackCount[st.g]++; stackOf.set(id, st); }
     for (const id of wallIds){
       const st = stackOf.get(id), side = Math.floor(st.g / 18);
-      want.set(id, { where: 'main', pose: wallPose(st.g, st.top && stackCount[st.g] === 2 ? 1 : 0, id), wait: dealPhase === 1 && !rm ? (st.g % 18) * .03 + side * .05 + (st.top ? .05 : 0) : 0, snd: dealPhase === 1 && st.top && st.g % 3 === 0 ? 'deal' : null, arc: dealPhase === 1 });
+      // built in one wave clockwise round the table, starting in front of you
+      const g = (st.g - SIDE_ORDER.indexOf(0) * 18 + 72) % 72;
+      want.set(id, { where: 'main', zone: 'wall', pose: wallPose(st.g, st.top && stackCount[st.g] === 2 ? 1 : 0, id), wait: dealPhase === 1 && !rm ? g * .0075 + (st.top ? .035 : 0) : 0, snd: dealPhase === 1 && st.top && st.g % 3 === 0 ? 'deal' : null });
     }
   }
   const dealing = dealPhase === 2 || dealPhase === 3;
@@ -917,29 +970,30 @@ function sync(){
       const winner = S.turn === -1 && S.reveal === pi;
       const drawn = p.hand.find(x => x.id === p.drawnId);
       const dealt = id => { const i = S.dealt && S.dealt.get(id); return i == null ? null : packetOf(i); };
-      const dwait = id => { const d = dealt(id); return d && !rm ? d.p * DEAL_GAP + d.q * .022 : 0; };
+      const dwait = id => { const d = dealt(id); return d && !rm ? d.p * DEAL_GAP + d.q * .012 : 0; };
       if (winner && S.groups){
         // the winning hand laid open in order, a tile at a time, the sets a little apart
         const hid = S.groups.filter(g => g.hidden), stepW = pi % 2 ? 1.36 : 1.02, gap = .5;
         const total = hid.reduce((a, g) => a + g.ids.length * stepW, 0) + gap * Math.max(0, hid.length - 1);
         let u = -total / 2 + stepW / 2, n = 0;
-        hid.forEach((g, gi) => { const open = gi < S.revealN; for (const id of g.ids){ want.set(id, { where: 'main', arc: true, snd: open ? 'place' : null, wait: open && !rm ? (S.revealFast ? 0 : n * .05 + gi * .07) : 0, pose: Object.assign(pose(pi, u, 12.45, LIE, open ? 0 : DOWN, 0, 1, id), { ry: pi * 90 * DEG }) }); u += stepW; n++; } u += gap; });
+        hid.forEach((g, gi) => { const open = gi < S.revealN; for (const id of g.ids){ want.set(id, { where: 'main', zone: 'reveal', snd: open ? 'place' : null, wait: rm ? 0 : open ? (S.revealFast ? 0 : n * .045 + gi * .06) : n * .025, /* laid down left to right, then opened a set at a time */ pose: Object.assign(pose(pi, u, 12.45, LIE, open ? 0 : DOWN, 0, 1, id), { ry: pi * 90 * DEG }) }); u += stepW; n++; } u += gap; });
       } else if (pi === 0){
         // your rack, in the order you keep it; tiles not yet placed sit apart on the right
         let ord = rackOrder();
         if (dealing && dealOrder) ord = { ids: dealOrder.filter(id => p.hand.some(x => x.id === id)), loose: 0 };
         const slots = handSlots(ord.ids.length, ord.loose);
         ord.ids.forEach((id, i) => {
-          const sl = slots[i], down = dealPhase === 2;
-          const ps = down ? { x: sl.x, y: sl.y - Math.cos(LEAN) * STAND + LIE + .02, z: sl.z + .45, rx: DOWN, ry: 0, rz: 0, sc: 1 } : { x: sl.x, y: sl.y, z: sl.z, rx: UP - LEAN, ry: 0, rz: 0, sc: 1 };
-          want.set(id, { where: 'hand', i, pose: ps, wait: dealPhase === 2 ? dwait(id) : dealPhase === 3 && !rm ? i * .03 : 0 });
+          const sl = slots[i];
+          want.set(id, { where: 'hand', zone: 'rack', i, pose: { x: sl.x, y: sl.y, z: sl.z, rx: UP - LEAN, ry: 0, rz: 0, sc: 1 }, wait: dealPhase === 2 ? dwait(id) : 0 });
         });
       } else {
-        const rest = p.hand.filter(x => x.id !== p.drawnId), order = drawn ? rest.concat([drawn]) : rest;
+        // the others keep their tiles in the order they came: a new tile joins the end, a thrown one leaves a gap that closes
+        for (const x of p.hand) if (!arrive.has(x.id)){ const di = S.dealt && S.dealt.get(x.id); arrive.set(x.id, di != null && (dealing || fresh) ? di : 1000 + arriveN++); }
+        const rest = p.hand.filter(x => x.id !== p.drawnId).sort((a, b) => arrive.get(a.id) - arrive.get(b.id)), order = drawn ? rest.concat([drawn]) : rest;
         const n = order.length, step2 = winner ? (pi % 2 ? 1.36 : 1.02) : 1.02;
         order.forEach((x, i) => {
           const u = (i - (n - 1) / 2) * step2 + (drawn && i === n - 1 && !winner ? .3 : 0);
-          want.set(x.id, { where: 'main', arc: true, wait: dealPhase === 2 ? dwait(x.id) : 0, snd: null, hide: narrow && pi % 2 && !winner, pose: winner ? Object.assign(pose(pi, u, 12.45, LIE, 0, 0, 1, x.id), { ry: 0 }) : pose(pi, u, HAND_V, STAND, UP, 0, 1, x.id) });
+          want.set(x.id, { where: 'main', zone: winner ? 'reveal' : 'hand', wait: dealPhase === 2 ? dwait(x.id) : 0, snd: null, hide: narrow && pi % 2 && !winner, pose: winner ? Object.assign(pose(pi, u, 12.45, LIE, 0, 0, 1, x.id), { ry: 0 }) : pose(pi, u, HAND_V, STAND, UP, 0, 1, x.id) });
         });
       }
       // sets on the band behind the discards, from the right-hand end. A new set: the claimed tile leads, the rest follow and lock on
@@ -950,59 +1004,85 @@ function sync(){
         const lastI = m.tiles.length - 1;
         m.tiles.forEach((x, i) => {
           const w = TW * MS, down = m.concealed && m.type === 'kong' && (i === 0 || i === 3), lead = m.claimed === x.id;
-          const wt = !isNew || rm ? 0 : lead ? 0 : .14 + i * .045;
-          want.set(x.id, { where: 'main', arc: true, wait: wt, snd: isNew ? (i === lastI ? (m.type === 'chow' ? 'chow' : m.type === 'kong' ? 'kong' : 'pung') : null) : 'place', pose: pi % 2 ? pose(pi, cur - w / 2, MV + (lead ? .1 : 0), LIE * MS, down ? DOWN : 0, 0, MS, x.id) : reach(pose(pi, cur - w / 2, MV + (lead ? .1 : 0), LIE * MS, down ? DOWN : 0, 0, MS, x.id), .7) });
+          const wt = !isNew || rm ? 0 : lead ? 0 : .07 + i * .035;
+          want.set(x.id, { where: 'main', zone: 'meld', wait: wt, snd: isNew ? (i === lastI ? (m.type === 'chow' ? 'chow' : m.type === 'kong' ? 'kong' : 'pung') : null) : 'place', pose: pi % 2 ? pose(pi, cur - w / 2, MV + (lead ? .1 : 0), LIE * MS, down ? DOWN : 0, 0, MS, x.id) : reach(pose(pi, cur - w / 2, MV + (lead ? .1 : 0), LIE * MS, down ? DOWN : 0, 0, MS, x.id), .7) });
           cur -= w + .03;
         });
         cur -= .2;
       });
       lastMeldKey.set(pi + ':n', true);
       let fc = MB0; const fsc = .9;
-      for (const f of p.flowers){ want.set(f.id, { where: 'main', arc: true, snd: 'place', wait: dealPhase === 2 ? dwait(f.id) : 0, pose: pi % 2 ? pose(pi, fc + TW * fsc / 2, MV, LIE * fsc, 0, 0, fsc, f.id) : reach(pose(pi, fc + TW * fsc / 2, MV, LIE * fsc, 0, 0, fsc, f.id), .7) }); fc += TW * fsc + .04; }
-      // discards: a grid of six per row, in the order thrown. A throw comes down short and slides the last bit
+      for (const f of p.flowers){ want.set(f.id, { where: 'main', zone: 'flower', snd: 'place', wait: dealPhase === 2 ? dwait(f.id) : 0, pose: pi % 2 ? pose(pi, fc + TW * fsc / 2, MV, LIE * fsc, 0, 0, fsc, f.id) : reach(pose(pi, fc + TW * fsc / 2, MV, LIE * fsc, 0, 0, fsc, f.id), .7) }); fc += TW * fsc + .04; }
+      // discards: a grid of six per row, in the order thrown
       p.discards.forEach((d, i) => {
         const sl = discardSlot(i, p.discards.length);
         const lifted = S.ui && S.ui.mode === 'claim' && S.lastDiscard && S.lastDiscard.id === d.id;
-        want.set(d.id, { where: 'main', arc: true, slide: true, snd: 'place', pose: reach(pose(pi, sl.u, sl.v, LIE * sl.s + (lifted ? .34 : 0), 0, 0, sl.s, d.id), .9) });
+        want.set(d.id, { where: 'main', zone: 'disc', snd: 'place', pose: reach(pose(pi, sl.u, sl.v, LIE * sl.s + (lifted ? .34 : 0), 0, 0, sl.s, d.id), .9) });
       });
     });
   }
   if (!lesson && dealPhase !== 1 && dealPhase !== 'wash'){ const nx = Math.min(9.75, Math.max(7.2, xNeed)); if (Math.abs(nx - playX) > .25 || (fresh && nx !== playX)){ playX = nx; if (narrow) fitCamera(false); } }
   // the lesson lays loose tiles straight onto the cloth; every other tile waits in the wall around the table
   if (S.lay && dealPhase !== 'wash'){
-    for (const L of S.lay){ want.set(L.id, { where: 'main', arc: true, snd: L.snd === undefined ? 'place' : L.snd, pose: { x: L.x, y: LIE * (L.s || 1) + (L.lift || 0), z: L.z, rx: L.down ? DOWN : 0, ry: L.ry || 0, rz: 0, sc: L.s || 1 } }); }
+    for (const L of S.lay){ want.set(L.id, { where: 'main', zone: 'lay', snd: L.snd === undefined ? 'place' : L.snd, pose: { x: L.x, y: LIE * (L.s || 1) + (L.lift || 0), z: L.z, rx: L.down ? DOWN : 0, ry: L.ry || 0, rz: 0, sc: L.s || 1 } }); }
   }
   if (lesson && dealPhase !== 'wash'){
     let k = 0;
-    for (const id of STILL_ORDER){ if (want.has(id)) continue; const st = slotStack(k, 0, 1); want.set(id, { where: 'main', pose: wallPose(st.g, st.top ? 1 : 0, id), snd: null }); k++; }
+    for (const id of STILL_ORDER){ if (want.has(id)) continue; const st = slotStack(k, 0, 1); want.set(id, { where: 'main', zone: 'wall', pose: wallPose(st.g, st.top ? 1 : 0, id), snd: null }); k++; }
   }
   // apply
-  const rackMoves = [];
+  const rackMoves = []; let arrivals = 0, leaving = 0;
   for (const o of tiles){
     let w = want.get(o.id);
     const h = hand.get(o.id);
-    if (!w){ // never expected in play; park it in the pile rather than make it vanish
-      w = { where: 'main', pose: washPose(o.id, 0), snd: null };
+    if (!w) w = { where: 'main', zone: 'pile', pose: null, snd: null }; // never expected in play; it waits under the cloth rather than vanish
+    if (w.where === 'main' && o.pendingMain){
+      if (w.zone !== 'pile'){ o.pendingMain.pose = Object.assign({}, w.pose); o.pendingMain.hide = w.hide; continue; }
+      o.pendingMain = null; o.wait = 0; o.active = false;
     }
     if (w.where === 'main'){
-      if (o.where === 'hand' && h && h.g.visible){
-        o.g.visible = true; fromHandToMain(h, o); h.g.visible = false; h.active = false; h.tgt = null; o.tgt = null; o.pendingHand = null;
-        setTarget(o, w.pose, { keepPos: true, arc: !rm, slide: w.slide && !rm, snd: w.snd || 'place', wait: w.wait || 0 });
+      if (w.zone === 'pile'){
+        // washing: everything goes down into the table where it lies; your rack drops away below the screen
+        if (o.where === 'hand' && h && h.g.visible){
+          if (!h.sinking){ h.sinking = true; setTarget(h, Object.assign({}, h.tgt || {}, { x: h.pos.x, y: h.pos.y - RACK_DROP, z: h.pos.z, rx: h.rot.x, ry: h.rot.y, rz: h.rot.z, sc: h.sc }), { keepPos: true, path: 'line', ease: 'in', dur: .22 }); }
+          o.g.visible = true; o.tgt = { x: 0, y: Y_UNDER, z: 10, rx: DOWN, ry: 0, rz: 0, sc: 1 }; snap(o);
+        } else if (!o.g.visible || !o.tgt){ o.g.visible = true; o.tgt = { x: 0, y: Y_UNDER, z: 0, rx: DOWN, ry: 0, rz: 0, sc: 1 }; snap(o); }
+        else if (o.tgt.y > Y_UNDER + .01){
+          setTarget(o, { x: o.pos.x, y: Y_UNDER, z: o.pos.z, rx: o.rot.x, ry: o.rot.y, rz: o.rot.z, sc: o.sc }, { keepPos: true, path: 'sink', wait: rm ? 0 : Math.hypot(o.pos.x, o.pos.z) * .006 });
+        }
+        o.pendingHand = null; o.where = 'main'; o.zone = 'pile';
+        continue;
+      }
+      if (o.where === 'hand' && h && h.g.visible && !h.sinking){
+        // from your rack onto the table: it rises out of the rack first (the rack is drawn over the table, so it must clear it),
+        // then the table takes it over exactly where it is on the screen and it glides down to its place
+        const wt = w.wait || 0, up = rm || h.pos.y > 2.4 ? 0 : .12; // a tile dragged out is already clear of the rack
+        if (up) setTarget(h, { x: h.pos.x, y: h.pos.y + 1.75, z: h.pos.z + .25, rx: h.rot.x, ry: h.rot.y, rz: h.rot.z, sc: h.sc }, { keepPos: true, path: 'line', ease: 'soft', dur: up, wait: wt });
+        o.pendingHand = null; o.pendingMain = { pose: Object.assign({}, w.pose), hide: w.hide, zone: w.zone, opts: { keepPos: true, path: 'lift', ease: 'soft', lift: w.zone === 'disc' ? .3 : .45, dur: w.zone === 'disc' ? .3 : .34, rEnd: .7, snd: w.snd || 'place' } };
+        o.wait = wt + up; o.active = true; o.tw = null; wake(); leaving++;
+        continue;
       } else {
+        if (h && h.sinking){ h.g.visible = false; h.active = false; h.tgt = null; h.tw = null; h.sinking = false; }
         const was = o.tgt, shown = o.g.visible;
         o.g.visible = !w.hide; o.pendingHand = null;
         if (!was || !shown){ o.tgt = Object.assign({}, w.pose); snap(o); } // only ever at the very start, under the dark
-        else if (moved(was, w.pose)){
-          const flipUp = Math.cos(was.rx) < -.5 && Math.cos(w.pose.rx) > .5;
-          setTarget(o, Object.assign({}, w.pose), { hop: flipUp && !w.arc, arc: w.arc && !rm, slide: w.slide && !rm, snd: w.snd, keepPos: true, wait: w.wait || 0 });
+        else if (moved(was, w.pose) || (o.pos.y < -.05 && w.pose.y > 0 && !o.tw)){
+          const path = pathOf(o.zone, w.zone);
+          setTarget(o, Object.assign({}, w.pose), { path: rm && path !== 'under' && path !== 'sink' ? 'line' : path, snd: w.snd, keepPos: true, wait: w.wait || 0, dwell: w.dwell || 0, ease: w.zone === 'disc' && o.zone === 'hand' ? 'io' : undefined });
         }
       }
-      o.where = 'main';
+      o.where = 'main'; o.zone = w.zone;
     } else { // into your rack
       const hh = handTile(o.id);
+      if (o.pendingMain){ o.pendingMain = null; o.wait = 0; o.active = false; }
+      if (hh.sinking){ hh.sinking = false; hh.g.visible = false; hh.active = false; hh.tgt = null; hh.tw = null; }
       if (o.where === 'main' && o.g.visible && !o.pendingHand){
-        // lift off the table and travel to the near edge; the rack takes it over from there
-        o.pendingHand = w.pose; setTarget(o, exitPose(w.pose.x), { keepPos: true, arc: !rm, wait: w.wait || 0 }); o.exitBy = performance.now() + 2600;
+        // down into the table where it is; it comes up into the rack from below
+        o.pendingHand = w.pose; o.exitBy = performance.now() + 2600;
+        const wt = w.wait || (dealPhase || rm ? 0 : Math.min(.3, arrivals++ * .035)); // several at once (a lesson, a resumed hand) come up in a short cascade
+        if (o.pos.y < -.05){ o.tgt = { x: o.pos.x, y: Y_UNDER, z: o.pos.z, rx: o.rot.x, ry: o.rot.y, rz: o.rot.z, sc: o.sc }; o.tw = null; o.wait = wt; o.active = true; }
+        else setTarget(o, { x: o.pos.x, y: Y_UNDER, z: o.pos.z, rx: o.rot.x, ry: o.rot.y, rz: o.rot.z, sc: o.sc }, { keepPos: true, path: 'sink', dur: .16, wait: wt });
+        wake();
       } else if (o.pendingHand){ o.pendingHand = w.pose; }
       else {
         if (!hh.g.visible){ hh.g.visible = true; hh.tgt = Object.assign({}, w.pose); snap(hh); }
@@ -1013,15 +1093,17 @@ function sync(){
         }
       }
       lastRackIdx.set(o.id, w.i);
-      o.where = 'hand';
+      o.where = 'hand'; o.zone = 'rack';
     }
   }
-  // neighbours on the rack move as a ripple, outward from where the change happened
+  // the rack slides sideways into its new order. A tile that travels far (the one you drew, put in its place) lifts over the
+  // others; when many move at once (sorting after the deal) they all just slide together
   if (rackMoves.length){
-    const pivot = Math.min(...rackMoves.map(r => r.prevI == null ? r.i : Math.min(r.i, r.prevI)));
+    const far = r => Math.abs(r.pose.x - r.hh.pos.x) + Math.abs(r.pose.z - r.hh.pos.z) > HSTEP * 1.6;
+    const few = rackMoves.filter(far).length <= 2, sorting = dealPhase === 4;
     for (const r of rackMoves){
-      const wt = r.wait != null && r.wait > 0 ? r.wait : (rm || dealPhase === 2 ? 0 : Math.min(.3, Math.max(0, r.i - pivot) * .024));
-      setTarget(r.hh, r.pose, { keepPos: true, wait: wt, snd: dealPhase === 3 && r.i % 3 === 0 ? 'deal' : null });
+      const hop = !rm && few && !sorting && far(r);
+      setTarget(r.hh, r.pose, { keepPos: true, path: hop ? 'lift' : 'line', lift: hop ? .42 : 0, ease: 'io', dur: sorting ? .34 : hop ? .3 : .2, rEnd: 1, wait: r.wait > 0 ? r.wait : leaving && !rm ? .14 : 0 }); // the rack closes up just after a tile has left it
     }
   }
   // highlights: last discard on the table; selection, hover and hint on the rack
@@ -1086,18 +1168,23 @@ function stillLife(first){
   const show = new Map();
   const picks = [[36, -3.1, .4, -14], [72, -1.95, .1, -6], [124, -.8, 0, 0], [128, .37, .05, 6], [108, 1.55, .2, 12], [16, 2.75, .55, 18]];
   for (const [id, x, z, a] of picks) show.set(id, { x, y: LIE, z: z + 1, rx: 0, ry: -a * DEG, rz: 0, sc: 1 });
-  let k = 0;
-  for (const id of STILL_ORDER){ if (show.has(id)) continue; const st = slotStack(k, 0, 1); show.set(id, wallPose(st.g, st.top ? 1 : 0, id)); k++; }
+  let k = 0; const stackAt = new Map();
+  for (const id of STILL_ORDER){ if (show.has(id)) continue; const st = slotStack(k, 0, 1); show.set(id, wallPose(st.g, st.top ? 1 : 0, id)); stackAt.set(id, st); k++; }
   const rm = reduced();
   for (const o of tiles){
-    const p = Object.assign({}, show.get(o.id)), h = hand.get(o.id);
+    const p = Object.assign({}, show.get(o.id)), h = hand.get(o.id), st = stackAt.get(o.id), wall = !!st;
     o.rim.visible = false;
-    if (!first && o.where === 'hand' && h && h.g.visible && handH > 0){ o.g.visible = true; fromHandToMain(h, o); o.tgt = null; o.shown = true; }
-    if (h){ h.g.visible = false; h.active = false; h.tgt = null; }
-    o.pendingHand = null; o.where = 'main';
+    // your rack is leaving with the screen: its tiles wait under the cloth near your seat
+    if (!first && o.where === 'hand' && h && h.g.visible && handH > 0){ o.g.visible = true; o.tgt = { x: 0, y: Y_UNDER, z: 10, rx: DOWN, ry: 0, rz: 0, sc: 1 }; snap(o); o.shown = true; }
+    if (h){ h.g.visible = false; h.active = false; h.tgt = null; h.tw = null; h.sinking = false; }
+    o.pendingHand = null; o.pendingMain = null; o.wait = 0; o.where = 'main';
     if (first || !o.g.visible || !o.tgt && !o.shown){ o.g.visible = true; o.tgt = p; snap(o); }
-    else setTarget(o, p, { keepPos: true, arc: !rm, wait: rm ? 0 : rand(o.id * 1.7) * .4 });
-    o.shown = false;
+    else if (moved(o.tgt, p) || o.pos.y < -.05){
+      // everything goes down into the table together, then the wall comes up in one wave round it
+      const g = st ? (st.g - SIDE_ORDER.indexOf(0) * 18 + 72) % 72 : 36;
+      setTarget(o, p, { keepPos: true, path: 'under', sinkDur: .2, dwell: rm ? 0 : .12 + g * .0075 + (st && st.top ? .035 : 0) });
+    }
+    o.shown = false; o.zone = wall ? 'wall' : 'lay';
   }
   lastHandKey = null; lastDiscardId = null; lastRackIdx = new Map();
   fixT = 0; turnIT = 0; warmT = 0; wake();
@@ -1144,7 +1231,7 @@ function dragStart(ev){
   if (!canArrange()) return;
   const id = pick(ev); if (id === null) return;
   const h = hand.get(id); if (!h || !h.tgt) return;
-  h.vel.y += 1.6; h.active = true; wake(); // the tile answers the press at once
+  if (!reduced()){ h.fx = { kind: 'press', t: 0, dur: .16 }; h.active = true; wake(); } // the tile answers the press at once
   drag = { id, x0: ev.clientX, y0: ev.clientY, moved: false, origin: h.pos.clone(), home: Object.assign({}, h.tgt), lastY: ev.clientY, lastT: performance.now(), vy: 0, ins: null, out: false };
   try { canvas.setPointerCapture(ev.pointerId); } catch(e){}
 }
@@ -1169,7 +1256,7 @@ function dragMove(ev){
   if (ins !== drag.ins || out !== drag.out){ drag.ins = ins; drag.out = out; sync(); }
   const y = out ? p.y + .15 : Math.min(p.y + .15, drag.home.y + (rows === 2 ? 1.4 : .5));
   h.tgt = { x: p.x, y, z: p.z, rx: UP - LEAN - (out ? 34 * DEG : 8 * DEG), ry: 0, rz: Math.max(-.2, Math.min(.2, (ev.clientX - drag.x0) * -.0012)), sc: out ? 1.04 : 1.03 };
-  h.active = true; wake(); return true;
+  h.tw = null; h.active = true; wake(); return true; // the tile follows the finger directly
 }
 function dragEnd(ev){
   if (!drag) return;
@@ -1365,16 +1452,15 @@ async function deal(){
   if (!ok || mode !== 'game' || autotest) return;
   try {
     const rm = reduced(), out = tiles.some(o => o.g.visible);
-    // the last hand is swept into the middle and turned over: two strokes of the wash
-    if (out && !rm){ dealPhase = 'wash'; washTurn = (washTurn | 1) + 1; lastHandKey = null; render(); await pause(620); washTurn++; render(); await pause(460); }
-    // the wall goes up from the pile, stack by stack
-    dealPhase = 1; lastHandKey = null; render(); await pause(rm ? 300 : 1000);
-    // out in fours to each seat; yours lands face down in the order dealt
+    // the last hand goes down into the table, all at once
+    if (out){ dealPhase = 'wash'; lastHandKey = null; render(); await pause(rm ? 260 : 360); }
+    // the wall comes up, in one wave round the table
+    dealPhase = 1; lastHandKey = null; render(); await pause(rm ? 300 : 860);
+    // out in fours to each seat: two stacks go down, four tiles come up in front of that seat; yours rise into the rack
     dealOrder = S.dealt ? S.players[0].hand.map(x => x.id).sort((a, b) => (S.dealt.get(a) || 0) - (S.dealt.get(b) || 0)) : null;
-    dealPhase = 2; render(); await pause(rm ? 300 : 17 * DEAL_GAP * 1000 + 520);
-    // your tiles stand up, then slide into order
-    dealPhase = 3; render(); await pause(rm ? 120 : 14 * 30 + 300);
-    dealPhase = 4; render(); await pause(rm ? 100 : 420);
+    dealPhase = 2; render(); await pause(rm ? 300 : 17 * DEAL_GAP * 1000 + 480);
+    // your tiles slide into order
+    dealPhase = 4; render(); await pause(rm ? 100 : 400);
   } finally { dealPhase = 0; dealOrder = null; if (S && mode === 'game') render(); }
 }
 function warmUp(){ expo = .0; expoT = 1; expoK = 1.5; booting = false; if (ok){ renderer.toneMappingExposure = .02; wake(); } }
@@ -1385,17 +1471,18 @@ function pushTo(pi, amt = 1){
   if (W < 720 && W < H){ pushX = 0; pushZ = pi === 0 ? 13 : pi === 2 ? 3 : 8; pushT = 1; pushZoom = 0; } else { pushZoom = .14; if (W > H * 1.1) pushX += 5.5; } // v10: the slip sits on the right, so the table slides left and the winning hand stays in view
   wake();
 }
-function nudge(id){ const h = hand.get(id); if (h && h.tgt){ h.rvel.z += 2.4; h.active = true; wake(); } }
+function nudge(id){ const h = hand.get(id); if (h && h.tgt){ h.fx = { kind: 'shake', t: 0, dur: reduced() ? .01 : .3 }; h.active = true; wake(); } } // a small no: side to side, once
 function handXY(id){ const h = hand.get(id); if (!h || !h.g.visible) return null; const q = h.tgt || h.pos; return screenXY(hcam, q.x, q.y + STAND, q.z); }
 function seatXY(pi, v = 7){ const [x, z] = seatXZ(pi, 0, v); return screenXY(cam, x, 0, z); }
 /* the match waits for a thrown tile to come to rest before anything else happens */
+const flying = id => { const o = tiles[id]; return !!(o && o.active && (o.g.visible || o.pendingMain) && (o.tw || o.wait > 0 || o.pendingMain)); };
 function whenLanded(id, max = 1400){
   return new Promise(res => {
     const o = tiles[id], t0 = performance.now();
     if (!o || autotest || window.TW_fast) return res();
     const iv = setInterval(() => {
       const tg = o.tgt, err = tg ? Math.abs(tg.x - o.pos.x) + Math.abs(tg.y - o.pos.y) + Math.abs(tg.z - o.pos.z) : 0;
-      if (!o.active || (!o.via && err < .04) || performance.now() - t0 > max){ clearInterval(iv); res(); }
+      if (!o.active || (!o.tw && !o.pendingMain && o.wait <= 0 && err < .04) || performance.now() - t0 > max){ clearInterval(iv); res(); }
     }, 24);
   });
 }
@@ -1405,5 +1492,5 @@ function pointXY(x, z, y = 0){ return screenXY(cam, x, y, z); }
 /* where the next tile will be drawn from, so the count can sit beside it */
 function plaqueXY(s){ const P = plaques[s]; if (!P || !P.g.visible) return null; return screenXY(cam, P.g.position.x, P.g.position.y, P.g.position.z); }
 function wallXY(){ if (!S || !S.wall || !S.wall.length) return null; const o = tiles[S.wall[0].id]; if (!o || !o.g.visible) return null; const q = o.tgt || o.pos; return screenXY(cam, q.x, q.y + .9, q.z); }
-return { lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * 1.1; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
+return { flying, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
 })();
