@@ -120,7 +120,7 @@ async function runMatch(loop){
 
 async function playHand(st){
   let turn = st ? st.turn : S.dealer, needDraw = st ? st.needDraw : true, kongDraw = st ? st.kongDraw : false;
-  if (!st && !autotest && !profile.viewTip && S.mode === 'play' && !(profile.intro >= 1 && profile.intro <= 3)){ profile.viewTip = true; save(); say('Tip: hold a tile to see its name.', 4200); }
+  if (!st && !autotest && !profile.viewTip && S.mode === 'play' && !(profile.intro >= 1 && profile.intro <= 3)){ profile.viewTip = true; save(); say('Tip: press and hold any tile to see what it is.', 4200); }
   if (!st && !autotest) await introIdea(); // hands two to four open with one new idea, before anyone moves
   while (true){
     const p = S.players[turn];
@@ -138,6 +138,7 @@ async function playHand(st){
     } else render();
     const so = selfOptions(turn, needDraw);
     let action;
+    if (p.isHuman && p.flowers.length && !profile.seenFlower && !autotest){ profile.seenFlower = true; save(); const f = p.flowers[p.flowers.length - 1]; say(`You got a bonus tile: ${tileHTML(f.t)} ${tName(f.t)}. Bonus tiles are set aside, and you get a new tile instead.`, 6000); }
     if (p.isHuman){ if (S.mode === 'tut') await tutIntro(); action = await (S.mode === 'net' ? netLocalTurn(so) : humanTurn(so)); }
     else if (NET.live(turn)) action = await NET.askTurn(turn, so);
     else {
@@ -161,7 +162,7 @@ async function playHand(st){
     if (p.isHuman){ haptic(10); readyCheck(); }
     render();
     if (autotest) for (const q of S.players){ if (q.hand.length + 3 * q.melds.length !== 13) (window.TW_bad = window.TW_bad || []).push([q.name, q.hand.length, q.melds.length]); }
-    if (S.mode === 'tut' && p.isHuman && S.wasReady) await tutSay('One tile from winning! These tiles would win. The number is how many are left.', 'ghosts');
+    if (S.mode === 'tut' && p.isHuman && S.wasReady) await tutSay('You\'re 1 tile from winning! The tiles below would finish your hand. The small number says how many of each are still hidden.', 'ghosts');
     // nothing moves while the tile is in the air; then it is held still long enough to read
     await V.whenLanded(d.id);
     let mine = undefined;
@@ -231,7 +232,7 @@ function botTempo(pi, action){
 
 /* ---------------- a table with friends: every person decides at once, on a clock ---------------- */
 async function netLocalTurn(so){
-  const stop = NET.localClock('turn', NET.turnMs(), () => { say('Time up. Tile thrown for you.', 3000); if (S.ui && S.ui.resolve) S.ui.resolve(NET.defaultDiscard(0)); });
+  const stop = NET.localClock('turn', NET.turnMs(), () => { say('Time\'s up! A tile was thrown away for you.', 3000); if (S.ui && S.ui.resolve) S.ui.resolve(NET.defaultDiscard(0)); });
   try { return await humanTurn(so); } finally { stop(); }
 }
 async function netLocalClaim(fn, ms){
@@ -258,7 +259,7 @@ async function netClaims(from, d){
   const win = decisions[0];
   if (decisions.length > 1) (window.TW_fights = window.TW_fights || []).push(decisions.map(x => NET.seatName(x.pi) + ' ' + x.type).join(', ') + ' -> ' + NET.seatName(win.pi));
   for (const x of decisions.slice(1)){
-    const why = rank(win) < rank(x) ? (win.type === 'ron' ? 'winning comes before any call' : `a ${win.type === 'kong' ? 'Kong' : 'Pung'} comes before a Chow`) : 'they are next in turn';
+    const why = rank(win) < rank(x) ? (win.type === 'ron' ? 'a win beats every other button' : `a ${win.type === 'kong' ? 'Kong' : 'Pung'} beats a Chow`) : 'they were next in turn';
     const text = `${NET.seatName(win.pi)} took it: ${why}.`;
     if (x.pi === 0) say(text, 3600); else NET.fx('note', { text }, x.pi);
   }
@@ -280,6 +281,7 @@ function humanTurn(so){
   if (so.win) actions.push({ label:'Win!', kind:'win', key:'w', value:{ type:'win' } });
   for (const t of so.kongs) actions.push({ label:'Kong', kind:'kong', key:'k', tiles:[t,t,t,t], value:{ type:'kong', t } });
   const ui = { mode:'discard', actions, coach: coachForTurn(so), moment: so.win && callLevel() === 'guided' };
+  if (S.mode !== 'tut' && callLevel() !== 'expert' && settings.coach > 0) ui.callout = firstButtons(actions, true);
   if (so.win && callLevel() !== 'expert') snd('chance');
   if (S.mode === 'tut') Object.assign(ui, tutTurn(so));
   return waitHuman(ui);
@@ -299,26 +301,26 @@ function claimActions(o, d){
 /* what taking it does and costs, in plain words, from the hand as it stands. Nothing here changes how a hand scores. */
 function callParts(kind, o, d, full){
   const me = S.players[0], costs = [], open = me.melds.every(m => m.concealed);
-  if (kind === 'ron') return { take: 'Wins the hand!', costs: [], effect: '' };
-  const take = kind === 'pung' ? 'Three of a kind.' : kind === 'kong' ? 'Four, plus a free draw.' : 'Makes a run.';
-  if (open) costs.push('no Hidden hand');
+  if (kind === 'ron') return { take: 'take it and win the hand!', costs: [], effect: '' };
+  const take = kind === 'pung' ? 'take it to make 3 of a kind.' : kind === 'kong' ? 'take it to make 4 of a kind, then draw an extra tile.' : 'take it to make a run.';
+  if (open) costs.push('the Hidden hand bonus');
   const c = countsOf(me.hand), pairs = c.filter(v => v >= 2).length;
-  if (!me.melds.length && pairs >= 5) costs.push('no Seven Pairs');
+  if (!me.melds.length && pairs >= 5) costs.push('the Seven Pairs bonus');
   const ts = me.hand.concat(me.melds.flatMap(m => m.tiles)).map(x => x.t), su = [0,0,0]; ts.forEach(t => { if (t < 27) su[suitOf(t)]++; });
   const dom = su.indexOf(Math.max(...su)), other = su.reduce((a, v, i) => a + (i === dom ? 0 : v), 0);
-  if (d.t < 27 && suitOf(d.t) !== dom && su[dom] >= 8 && other <= 3) costs.push(`breaks your ${SUIT_NAME[dom]}`);
-  if ((kind === 'pung' || kind === 'kong') && !me.melds.some(m => m.type !== 'chow') && groupSort(me.hand).sets.filter(g => g.kind === 'chow').length >= 2 && !groupSort(me.hand).sets.some(g => g.kind === 'pung')) costs.push('no All Chows');
+  if (d.t < 27 && suitOf(d.t) !== dom && su[dom] >= 8 && other <= 3) costs.push(`your all-${SUIT_NAME[dom]} hand`);
+  if ((kind === 'pung' || kind === 'kong') && !me.melds.some(m => m.type !== 'chow') && groupSort(me.hand).sets.filter(g => g.kind === 'chow').length >= 2 && !groupSort(me.hand).sets.some(g => g.kind === 'pung')) costs.push('the All Chows bonus');
   let effect = '';
   if (full && kind !== 'kong'){
     const cur = shanten(c, me.melds.length), need = kind === 'chow' ? null : [d.t, d.t];
     let after = 99;
     if (kind === 'chow') for (const st of o.chows) after = Math.min(after, bestAfterClaim(0, [st, st + 1, st + 2].filter(x => x !== d.t), 1));
     else after = bestAfterClaim(0, need, 1);
-    effect = after <= 0 ? 'One away!' : after < cur ? `${after + 1} to go.` : 'No closer.';
+    effect = after <= 0 ? 'Then you\'re 1 tile from winning!' : after < cur ? `Then you\'re ${after + 1} tiles from winning.` : 'It won\'t bring you closer to winning.';
   }
   return { take, costs, effect };
 }
-const costLine = c => c.costs.length ? 'But ' + c.costs.join(', ') + '.' : '';
+const costLine = c => c.costs.length ? 'But you lose ' + c.costs.join(' and ') + '.' : '';
 function callCost(kind, o, d, full){
   const c = callParts(kind, o, d, full), name = { ron: 'Win', pung: 'Pung', kong: 'Kong', chow: 'Chow' }[kind];
   return [name + ': ' + c.take, c.effect, costLine(c)].filter(Boolean).join(' ');
@@ -330,21 +332,39 @@ function humanClaim(o, d, from){
   if (coachRec) actions.forEach(a => { a.rec = rec ? (a.value && a.value.type === rec.type) : (!o.ron && a.kind === 'pass'); });
   let msg, callout = null;
   if (lvl === 'guided'){
-    actions.forEach(a => { if (a.kind !== 'pass') a.why = callCost(a.value.type, o, d, true); else a.why = 'Let it go.'; });
-    msg = o.ron ? `${who}'s <em>${tName(d.t)}</em> finishes your hand.` : `${who} threw <em>${tName(d.t)}</em>.` + (coachRec ? (rec ? ' Take it!' : ' Pass.') : '');
+    actions.forEach(a => { if (a.kind !== 'pass') a.why = callCost(a.value.type, o, d, true); else a.why = 'Pass: skip it and keep playing.'; });
+    msg = o.ron ? `${who} threw away <em>${aName(d.t)}</em>. It finishes your hand!` : `${who} threw away <em>${aName(d.t)}</em>.` + (coachRec ? (rec ? ' Tip: take it!' : ' Tip: press Pass.') : '');
   } else {
     actions.forEach(a => { if (a.kind !== 'pass') a.why = costLine(callParts(a.value.type, o, d, false)); });
-    msg = `${who} threw <em>${tName(d.t)}</em>.`;
+    msg = `${who} threw away <em>${aName(d.t)}</em>.`;
   }
+  // the first time each button appears, a note says what it does, and that Pass skips
+  if (S.mode !== 'tut' && lvl !== 'expert' && settings.coach > 0) callout = firstButtons(actions);
   if (S.mode === 'tut'){
     actions = actions.filter(a => a.kind === 'pung'); actions.forEach(a => a.rec = true);
-    msg = `${who} threw <em>${tName(d.t)}</em>.`;
-    callout = { at:'actions', text:`You have two Red Dragons. Take this one for a Pung.` };
+    profile.seenBtn = Object.assign(profile.seenBtn || {}, { pung: true, win: true });
+    msg = `${who} threw away <em>${aName(d.t)}</em>.`;
+    callout = { at:'actions', text:`${who} threw away a Red Dragon, and you have two! Press <b>Pung</b> to take it and make 3 of a kind.` };
     if (!actions.length) return Promise.resolve(null);
   }
   if (lvl !== 'expert') snd('chance');
   haptic(6);
   return askClaim({ mode:'claim', level:lvl, actions, coach: msg, rec, moment: lvl === 'guided', callout }, o, d);
+}
+/* the first time a button appears, one note says what it does and how to skip it. Shown once per button, ever. */
+const BTN_NOTE = {
+  win: '<b>Win!</b> takes this tile and finishes your hand.', pung: '<b>Pung</b> takes this tile to make 3 of a kind.',
+  kong: '<b>Kong</b> takes this tile to make 4 of a kind.', chow: '<b>Chow</b> takes this tile to make a run. You can only do this with tiles from the player on your left.'
+};
+const BTN_NOTE_OWN = { win: '<b>Win!</b> finishes your hand with the tile you just drew.', kong: '<b>Kong</b> lays out your 4 matching tiles as a set. Then you draw an extra tile.' };
+function firstButtons(actions, own){
+  if (autotest) return null;
+  const seen = profile.seenBtn = profile.seenBtn || {}, notes = own ? BTN_NOTE_OWN : BTN_NOTE;
+  const fresh = actions.filter(a => notes[a.kind] && !seen[a.kind]);
+  if (!fresh.length) return null;
+  fresh.forEach(a => seen[a.kind] = true); save();
+  const skip = own ? 'To skip it, just throw away a tile as usual.' : '<b>Pass</b> skips it.';
+  return { at:'actions', text: `${fresh.length > 1 ? 'New buttons!' : 'New button!'} ${fresh.map(a => notes[a.kind]).join(' ')} ${skip}` };
 }
 /* a claim prompt; choosing Chow when there is more than one way asks you to touch the tiles you would use */
 async function askClaim(ui, o, d){
@@ -361,7 +381,7 @@ function pickChow(starts, d){
   const me = S.players[0], need = new Set(); starts.forEach(s => [s, s + 1, s + 2].forEach(t => { if (t !== d.t) need.add(t); }));
   return waitHuman({ mode:'chowpick', starts: starts.slice(), picked: [], tile: d.t, need,
     actions: starts.map(st => ({ label: `${st % 9 + 1}-${st % 9 + 2}-${st % 9 + 3}`, kind:'chow', value: st })).concat([{ label:'Back', kind:'pass', key:'escape', value:null }]),
-    coach: `Which run? Tap it, or touch the two tiles.` });
+    coach: `You can make more than one run. Pick one below, or tap the two tiles you want to use.` });
 }
 function chowTap(id){
   const ui = S.ui; if (!ui || ui.mode !== 'chowpick') return false;
@@ -383,10 +403,10 @@ function expertWindow(from, d){
     const finish = v => { if (done) return; done = true; clearTimeout(timer); S.claimWin = null; render(); if (my !== token) rej(ABORT); else res(v); };
     S.claimWin = { id: d.id, until: Date.now() + pace().window, tap: async () => {
       if (done) return;
-      if (!legal){ say(`You cannot take the ${tName(d.t)}.`, 1600); return; }
+      if (!legal){ say(`You can't use the ${tName(d.t)} right now.`, 1600); return; }
       clearTimeout(timer); S.claimWin = null;
       const actions = claimActions(o, d); actions.forEach(a => { if (a.kind !== 'pass') a.why = costLine(callParts(a.value.type, o, d, false)); });
-      try { const v = await askClaim({ mode:'claim', level:'standard', actions, coach:`${S.players[from].name} threw <em>${tName(d.t)}</em>.` }, o, d); finish(v || null); } catch(e){ if (e === ABORT) rej(ABORT); }
+      try { const v = await askClaim({ mode:'claim', level:'standard', actions, coach:`${S.players[from].name} threw away <em>${aName(d.t)}</em>.` }, o, d); finish(v || null); } catch(e){ if (e === ABORT) rej(ABORT); }
     } };
     render();
     timer = setTimeout(() => finish(null), pace().window);
@@ -404,19 +424,19 @@ function aiRecommend(o, tile){
 function tipWhy(t){
   const hs = S.players[0].hand.map(x => x.t).filter(x => x >= 0 && x < 34), n = k => hs.filter(x => x === k).length;
   if (n(t) >= 2) return '';
-  if (t >= 27) return ', a lone honor';
+  if (t >= 27) return '. Nothing matches it';
   const r = t % 9, near = d => r + d >= 0 && r + d <= 8 && n(t + d) > 0;
-  if (!near(-2) && !near(-1) && !near(1) && !near(2)) return ', nothing near it';
-  if ((r === 0 || r === 8) && !near(r === 0 ? 1 : -1)) return ', an end tile';
+  if (!near(-2) && !near(-1) && !near(1) && !near(2)) return '. No tiles near it to make a run';
+  if ((r === 0 || r === 8) && !near(r === 0 ? 1 : -1)) return '. A 1 or 9 is hard to fit in a run';
   return '';
 }
 function coachForTurn(so){
-  if (so.win) return 'You can win!';
+  if (so.win) return 'Your hand is finished. Press <em>Win!</em>';
   const cands = analyzeDiscards(0, { defend: S.diff >= 1 });
   S.ui_tip = cands[0] ? cands[0].t : null;
-  if (settings.coach < 2 || !cands[0]) return 'Your turn';
-  if (cands[0].sh === 0) return `Throw ${tileHTML(cands[0].t)} to be one away`;
-  return `Try ${tileHTML(cands[0].t)}${tipWhy(cands[0].t)}`;
+  if (settings.coach < 2 || !cands[0]) return 'Your turn: throw away one tile.';
+  if (cands[0].sh === 0) return `Tip: throw away ${tileHTML(cands[0].t)} to be 1 tile from winning.`;
+  return `Tip: throw away ${tileHTML(cands[0].t)}${tipWhy(cands[0].t)}.`;
 }
 function stepsToWin(){
   const me = S.players[0], c = countsOf(me.hand), mc = me.melds.length;
@@ -439,16 +459,16 @@ function mistake(id){
   const me = S.players[0], x = me.hand.find(h => h.id === id); if (!x) return null;
   const c = analyzeDiscards(0, { defend: S.diff >= 1 }), best = c[0], mine = c.find(k => k.t === x.t);
   if (!best || !mine) return null;
-  if (best.sh === 0 && mine.sh > 0) return `Keep that one. It's key.`;
-  if (mine.sh > best.sh) return `That one helps a set.`;
+  if (best.sh === 0 && mine.sh > 0) return `Keep that tile. You need it to win soon.`;
+  if (mine.sh > best.sh) return `That tile helps you make a set.`;
   return null;
 }
 function tryDiscard(id){
   const ui = S && S.ui; if (!ui || ui.mode !== 'discard') return false;
-  if (ui.only != null && ui.only !== id){ V.nudge(id); snd('nope'); say('Not that one yet.'); return false; }
+  if (ui.only != null && ui.only !== id){ V.nudge(id); snd('nope'); say(ui.onlyMsg || 'Not that one yet. Throw away the tile the note points to.'); return false; }
   if (settings.coach === 1 && S.mode !== 'tut' && S.mode !== 'lesson' && S.warned !== id){
     const w = mistake(id);
-    if (w){ S.warned = id; S.selected = id; V.nudge(id); snd('nope'); say(w + ' Tap again to throw.', 3600); return false; }
+    if (w){ S.warned = id; S.selected = id; V.nudge(id); snd('nope'); say(w + ' Tap it again if you still want to throw it.', 3600); return false; }
   }
   ui.resolve({ type:'discard', id }); return true;
 }
@@ -461,7 +481,7 @@ function hint(){
   if (!S || !S.ui) return;
   if (S.ui.mode === 'discard'){
     const c = analyzeDiscards(0, { defend: S.diff >= 1 })[0]; if (!c) return;
-    S.hintId = pickDiscardTile(0, c.t); say(`Try ${tileHTML(c.t)}${tipWhy(c.t)}`, 2600);
+    S.hintId = pickDiscardTile(0, c.t); say(`Tip: throw away ${tileHTML(c.t)}${tipWhy(c.t)}.`, 3200);
     setTimeout(() => { if (S && S.hintId){ S.hintId = null; render(); } }, 2600);
   } else if (S.ui.mode === 'claim'){ S.showRec = true; render(); }
 }
@@ -476,23 +496,23 @@ function tutSay(text, at){
 }
 async function tutIntro(){
   if (S.tutStep) return; S.tutStep = 1;
-  await tutSay('Your hand. Win with four sets and a pair.', 'rack');
-  await tutSay('Two runs done already: 1-2-3 and 4-5-6.', 'rack');
+  await tutSay('These 13 tiles are your hand. Remember: you win with 4 sets and 1 pair.', 'rack');
+  await tutSay('Good start! You already have two Chows: 1-2-3 of Characters and 4-5-6 of Dots.', 'rack');
 }
 function tutTurn(so){
   const me = S.players[0];
-  if (so.win) return { callout:{ at:'actions', text:'That 6 finishes your hand. Win it!' } };
-  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, coach:'Your turn.', callout:{ at:'tile', id:w.id, text:'This Wind matches nothing. Drag it up, or tap twice.' } }; }
+  if (so.win) return { callout:{ at:'actions', text:'You drew the 6 of Bamboo, and it finishes your hand! Press <b>Win!</b>' } };
+  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyMsg: 'Not that one. Throw away the West Wind the note points to.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
   const n = me.hand.find(x => x.t === 30);
-  return { only: n.id, coach:'Your turn.', callout:{ at:'tile', id:n.id, text:'Nice Pung. Now throw the lonely North Wind.' } };
+  return { only: n.id, onlyMsg: 'Not that one. Throw away the North Wind the note points to.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Your three Red Dragons are a Pung, so they sit face up. After taking a tile, you throw one away. Throw away the North Wind.' } };
 }
 
 /* ---------------- the end of a hand ---------------- */
 const setLabel = (type, t) => {
-  const plural = t >= 27 ? tName(t) + 's' : tName(t).replace(/^(\d) (.*)$/, '$1s of $2');
-  if (type === 'chow') return `Chow ${numOf(t)}-${numOf(t) + 1}-${numOf(t) + 2} ${SUIT_NAME[suitOf(t)]}`;
-  if (type === 'pair') return 'Pair of ' + plural;
-  return (type === 'kong' ? 'Kong of ' : 'Pung of ') + plural;
+  const plural = t >= 27 ? tName(t) + 's' : tName(t).replace(/^(\d) of /, '$1s of ');
+  if (type === 'chow') return `Chow: ${numOf(t)}-${numOf(t) + 1}-${numOf(t) + 2} of ${SUIT_NAME[suitOf(t)]}`;
+  if (type === 'pair') return 'Pair: two ' + plural;
+  return (type === 'kong' ? 'Kong: four ' : 'Pung: three ') + plural;
 };
 /* split the winner's tiles into the sets the scorer chose, and hang each set's fan on it */
 function revealGroups(pi, res){
@@ -512,7 +532,7 @@ function revealGroups(pi, res){
     for (const s of res.decomp.sets){ const ts = s.type === 'chow' ? [s.t, s.t + 1, s.t + 2] : [s.t, s.t, s.t]; groups.push({ ids: ts.map(t => pull(t).id), label:setLabel(s.type, s.t), fan:setFan(s.type, s.t), hidden:true }); }
     if (pool.length){ const t = pool[0].t; groups.push({ ids: pool.splice(0).map(x => x.id), label:setLabel('pair', t), fan:0, hidden:true }); }
   }
-  for (const m of p.melds){ const t = Math.min(...m.tiles.map(x => x.t)); groups.push({ ids:m.tiles.map(x => x.id), label:setLabel(m.type, t) + (m.concealed ? ', concealed' : ''), fan:setFan(m.type, t), hidden:false }); }
+  for (const m of p.melds){ const t = Math.min(...m.tiles.map(x => x.t)); groups.push({ ids:m.tiles.map(x => x.id), label:setLabel(m.type, t) + (m.concealed ? ', hidden' : ''), fan:setFan(m.type, t), hidden:false }); }
   return { groups, rest: items.filter(i => i.fan > 0) };
 }
 
@@ -600,27 +620,31 @@ async function finishHand(w){
   return resultSlip(w, parts, x);
 }
 
+/* "a 6 of Dots", "an 8 of Bamboo", "an East Wind" */
+const aName = t => ((t < 27 ? numOf(t) === 8 : t === 27) ? 'an ' : 'a ') + tName(t);
+/* the scorer counts faan; the player reads "every win is 10 points, and each bonus doubles it": 1 faan reads ×2, 3 faan ×8 */
+const dblText = f => '×' + Math.pow(2, f);
 /* the names the scorer uses stay as they are; this is only what the player reads */
 const ITEM_TEXT = [
-  [/^Mahjong$/, () => 'Winning hand', 'Any win'],
-  [/^Self-drawn$/, () => 'Own draw', 'Drew it yourself'],
-  [/^Concealed hand$/, () => 'Hidden hand', 'Nothing grabbed'],
+  [/^Mahjong$/, () => 'Winning hand', 'Every win starts at 10 points'],
+  [/^Self-drawn$/, () => 'Own draw', 'You drew the winning tile yourself'],
+  [/^Concealed hand$/, () => 'Hidden hand', 'You took no thrown tiles'],
   [/^Seven Pairs$/, () => 'Seven Pairs', 'Seven different pairs'],
-  [/^All Chows$/, () => 'All Chows', 'Runs only'],
-  [/^All Pungs$/, () => 'All Pungs', 'Three-of-a-kinds only'],
-  [/Dragon pung$/, n => 'Pung of ' + n.split(' ')[0] + ' Dragons', 'Dragons always score'],
-  [/^Seat wind pung/, n => 'Pung of ' + n.match(/\((\w+)\)/)[1] + ' Wind', 'Your seat wind'],
-  [/^Round wind pung/, n => 'Pung of ' + n.match(/\((\w+)\)/)[1] + ' Wind', 'The round wind'],
-  [/Kongs?$/, n => n, '1 faan each'],
-  [/^Own (flower|season): /, n => n, 'Matches the seat'],
-  [/^All Honors$/, () => 'Only Winds and Dragons', 'No suits at all'],
-  [/^Full Flush$/, () => 'Full Flush', 'One suit only'],
-  [/^Half Flush$/, () => 'Half Flush', 'One suit plus honors'],
-  [/^Last tile of the wall$/, () => 'Last tile', 'Very last tile'],
-  [/^Win on a Kong replacement$/, () => 'Kong replacement', 'Extra tile after a Kong']
+  [/^All Chows$/, () => 'All Chows', 'Every set is a run'],
+  [/^All Pungs$/, () => 'All Pungs', 'No runs, only Pungs and Kongs'],
+  [/Dragon pung$/, n => 'Three ' + n.split(' ')[0] + ' Dragons', 'Dragons always double your points'],
+  [/^Seat wind pung/, n => 'Three ' + n.match(/\((\w+)\)/)[1] + ' Winds', 'Your seat wind'],
+  [/^Round wind pung/, n => 'Three ' + n.match(/\((\w+)\)/)[1] + ' Winds', 'The round wind'],
+  [/Kongs?$/, n => n, 'Each Kong doubles your points'],
+  [/^Own (flower|season): /, n => n, 'It matches your seat'],
+  [/^All Honors$/, () => 'Only Winds and Dragons', 'No number tiles at all'],
+  [/^Full Flush$/, () => 'Full Flush', 'Every tile is from one suit'],
+  [/^Half Flush$/, () => 'Half Flush', 'One suit, plus Winds or Dragons'],
+  [/^Last tile of the wall$/, () => 'Last tile', 'You won on the very last tile'],
+  [/^Win on a Kong replacement$/, () => 'Win after a Kong', 'You won with the extra tile after a Kong']
 ];
 const itemText = name => { const e = ITEM_TEXT.find(e => e[0].test(name)); return e ? { label: e[1](name), why: e[2] } : { label: name, why: '' }; };
-const setWhyText = label => /Dragons/.test(label) ? 'Dragons always score' : /Wind/.test(label) ? 'Seat or round wind' : /^Kong/.test(label) ? '1 faan each' : '';
+const setWhyText = label => /Dragons/.test(label) ? 'Dragons always double your points' : /Wind/.test(label) ? 'Your seat wind or the round wind' : /^Kong/.test(label) ? 'Each Kong doubles your points' : '';
 function typeById(id){
   for (const p of S.players) for (const x of p.hand.concat(p.melds.flatMap(m => m.tiles), p.flowers)) if (x.id === id && x.t >= 0) return x.t;
   return null;
@@ -629,26 +653,30 @@ function resultSlip(w, parts, x){
   const win = w.pi >= 0, mine = w.pi === 0, name = win ? S.players[w.pi].name : '', net = !!x.net;
   const winT = () => { const h = win && w.ctx && w.ctx.winId != null ? typeById(w.ctx.winId) : null; return h == null ? 'tile' : tName(h); };
   let title, lead, fed = '';
-  if (!win){ title = 'No winner'; lead = 'The wall ran out. Nobody pays.'; }
-  else if (mine){ title = 'You win'; lead = w.selfDrawn ? `Own draw. Everyone pays ${w.val}.` : `${S.players[w.ctx.from].name} threw it and pays ${w.val * 2}.`; }
+  const thrower = win && !w.selfDrawn ? S.players[w.ctx.from].name : '';
+  if (!win){ title = 'No winner'; lead = 'The wall ran out of tiles before anyone won. Nobody pays.'; }
+  else if (mine){ title = 'You win!'; lead = w.selfDrawn ? `You drew the winning tile yourself, so each player pays you ${w.val} points.` : `${thrower} threw away your winning tile, so ${thrower} pays you double: ${w.val * 2} points.`; }
   else {
     title = name + ' wins';
-    lead = w.selfDrawn ? `Own draw. Everyone pays ${w.val}.` : w.ctx.from === 0 ? `Your ${winT()} won it. You pay ${w.val * 2}.` : `${S.players[w.ctx.from].name} threw it and pays ${w.val * 2}.`;
+    lead = w.selfDrawn ? `${name} drew the winning tile, so each player pays ${name} ${w.val} points.` : w.ctx.from === 0 ? `Your ${winT()} was ${name}'s winning tile, so you pay double: ${w.val * 2} points.` : `${thrower} threw away ${name}'s winning tile, so ${thrower} pays double: ${w.val * 2} points.`;
     const fedTs = x.fedTs || S.fed.filter(f => f.by === w.pi).map(f => f.t);
     if (!x.fedTs && !w.selfDrawn && w.ctx.from === 0){ const t = typeById(w.ctx.winId); if (t != null) fedTs.push(t); }
-    fed = `<div class="fed"><span>${fedTs.length ? 'Your tiles:' : 'None of your tiles.'}</span>${fedTs.map(t => tileHTML(t)).join('')}</div>`;
+    fed = `<div class="fed"><span>${fedTs.length ? `Tiles you threw that ${name} used:` : `${name} used none of your tiles.`}</span>${fedTs.map(t => tileHTML(t)).join('')}</div>`;
   }
   // the hand itself, set by set, then each thing that scored, each with its reason in plain words
   const tilesOf = ids => ids.map(id => typeById(id)).filter(t => t != null).map(t => tileHTML(t)).join('');
-  const handRow = win ? `<div class="ln hand wait"><div class="htiles">${parts.groups.map(g => `<span class="hg">${tilesOf(g.ids)}</span>`).join('')}</div><small>${parts.groups.length === 7 ? 'Seven pairs' : '4 sets + pair'}</small></div>` : '';
-  const line = (label, fan, why, tiles) => `<div class="ln wait"><div class="lt"><span>${label}</span>${tiles ? `<span class="lts">${tiles}</span>` : ''}${why ? `<small>${why}</small>` : ''}</div><b>${fan} faan</b></div>`;
-  const scoring = win ? parts.groups.filter(g => g.fan).map(g => ({ fan: g.fan, html: line(g.label.replace(/, concealed$/, ''), g.fan, setWhyText(g.label), tilesOf(g.ids)) }))
-    .concat(parts.rest.map(i => { const it = itemText(i.name); return { fan: i.fan, html: line(it.label, i.fan, it.why) }; })) : [];
+  const handRow = win ? `<div class="ln hand wait"><div class="htiles">${parts.groups.map(g => `<span class="hg">${tilesOf(g.ids)}</span>`).join('')}</div><small>${parts.groups.length === 7 ? 'Seven pairs' : '4 sets + 1 pair'}</small></div>` : '';
+  // the win itself is 10 points; every other line doubles it (the scorer's faan, shown as doublings)
+  const line = (label, worth, why, tiles) => `<div class="ln wait"><div class="lt"><span>${label}</span>${tiles ? `<span class="lts">${tiles}</span>` : ''}${why ? `<small>${why}</small>` : ''}</div><b>${worth}</b></div>`;
+  const rest = win ? parts.rest.slice().sort((a, b) => (b.name === 'Mahjong') - (a.name === 'Mahjong')) : [];
+  const scoring = win ? rest.filter(i => i.name === 'Mahjong').map(i => ({ fan: i.fan, html: line('Winning hand', i.fan === 1 ? '10 points' : dblText(i.fan - 1), 'Every win starts at 10 points') }))
+    .concat(parts.groups.filter(g => g.fan).map(g => ({ fan: g.fan, html: line(g.label.replace(/, hidden$/, ''), dblText(g.fan), setWhyText(g.label), tilesOf(g.ids)) })))
+    .concat(rest.filter(i => i.name !== 'Mahjong').map(i => { const it = itemText(i.name); return { fan: i.fan, html: line(it.label, dblText(i.fan), it.why) }; })) : [];
   const dbl = win ? Math.min(w.res.fan, 8) - 1 : 0;
-  const tot = win ? `<div class="ln tot wait"><div class="lt"><span>Total: <i id="rFan">0</i> faan</span><small>${dbl ? `10 doubled ${dbl === 1 ? 'once' : dbl + ' times'}` : '1 faan = 10 points'}</small></div><b><i id="rPts">0</i> points</b></div>` : '';
-  const pays = `<div class="pays">${S.players.map((pl, q) => `<div class="${w.pay[q] > 0 ? 'up' : w.pay[q] < 0 ? 'down' : ''}"><span><i style="background:${SEAT[q].lac}"></i>${pl.name}</span><b>${w.pay[q] > 0 ? '+' : ''}${w.pay[q] || '0'}</b><small>${pl.score}</small></div>`).join('')}</div>`;
+  const tot = win ? `<div class="ln tot wait"><div class="lt"><span>Hand value</span><small>${w.res.fan > 8 ? 'The most a hand can score' : dbl ? `10 points, doubled ${dbl === 1 ? 'once' : dbl + ' times'}` : 'A plain win, with no bonuses'}</small></div><b><i id="rPts">${w.val}</i> points</b></div>` : '';
+  const pays = `<div class="payh">Points this hand</div><div class="pays">${S.players.map((pl, q) => `<div class="${w.pay[q] > 0 ? 'up' : w.pay[q] < 0 ? 'down' : ''}"><span><i style="background:${SEAT[q].lac}"></i>${pl.name}</span><b>${w.pay[q] > 0 ? '+' : ''}${w.pay[q] || '0'}</b><small>Total ${pl.score}</small></div>`).join('')}</div>`;
   const ri = rankInfo();
-  const rank = net ? '' : `<div class="rank"><span class="rseal">${ri.seal}</span><div><div class="rname">${ri.name}<small>${ri.next ? `${ri.into} of ${ri.need} to ${ri.next}` : 'Top rank'}</small></div><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div></div><span class="rgain">+${w.gain}</span></div>`;
+  const rank = net ? '' : `<div class="rank"><span class="rseal">${ri.seal}</span><div><div class="rname">Rank: ${ri.name}<small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'Top rank'}</small></div><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div></div><span class="rgain">+${w.gain} XP</span></div>`;
   let stand = '';
   if (x.last && S.totalHands > 1) stand = `<div class="stand"><div class="sth">${['', '1st place', '2nd place', '3rd place', '4th place'][x.place]}</div>${x.order.map((o, k) => { const i = o.i, sc = o.score != null ? o.score : o.p.score; return `<div class="${i === 0 ? 'me' : ''}"><span>${k + 1}</span><span><i style="background:${SEAT[i].lac}"></i>${S.players[i].name}</span><b>${sc}</b></div>`; }).join('')}</div>`;
   const allNews = (x.dailyLine ? [x.dailyLine] : []).concat(w.news), stampN = allNews.filter(n => /^New stamp in your Collection/.test(n)).length;
@@ -659,12 +687,12 @@ function resultSlip(w, parts, x){
   const onl = net && NET.online;
   if (onl && x.last) btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="online">Play again</button>`;
   else if (net) btns = `<span class="nwait" id="nWait"></span><button class="tbtn prime big" data-r="next">${x.last ? 'Back to the table' : 'Next hand'}</button>`;
-  else if ((S.mode === 'tut' || S.mode === 'play') && !profile.kind) btns = `<div class="kinds"><div class="kq">Your style?</div>${KINDS.map((k, i) => `<button class="tbtn kind ${i === 0 ? 'prime' : ''}" data-kind="${k.id}"><b>${k.name}</b><small>${k.line}</small></button>`).join('')}</div>`;
-  else if (S.mode === 'tut') btns = `<button class="tbtn prime big" data-r="again">Play for real</button>`;
+  else if (S.mode === 'play' && !profile.kind) btns = `<div class="kinds"><div class="kq">How much help do you want?</div>${KINDS.map((k, i) => `<button class="tbtn kind ${i === 0 ? 'prime' : ''}" data-kind="${k.id}"><b>${k.name}</b><small>${k.line}</small></button>`).join('')}</div>`;
+  else if (S.mode === 'tut') btns = `<button class="tbtn prime big" data-r="again">Play a real game</button>`;
   else if (!x.last) btns = `<button class="tbtn prime big" data-r="next">Next hand</button>`;
-  else btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">${S.mode === 'daily' || S.mode === 'weekly' ? 'Again' : S.totalHands > 1 ? 'New game' : 'Another hand'}</button>`;
+  else btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">${S.mode === 'daily' || S.mode === 'weekly' ? 'Play again' : S.totalHands > 1 ? 'New game' : 'Another hand'}</button>`;
   if (S.mode === 'daily') btns = `<button class="tbtn" data-share>Share card</button>` + btns;
-  const tutLine = S.mode === 'tut' && mine ? '<div class="news"><div>Real rules, real score.</div></div>' : '';
+  const tutLine = S.mode === 'tut' && mine ? '<div class="news"><div>You won your first hand! Next, play a real game against three computer players.</div></div>' : '';
   const near = x.near != null ? x.near : nearMiss(w);
   const html = `<div class="slipwrap"><div class="slip paper ${mine ? 'mine' : ''}" role="dialog" aria-label="${title}">
     <div class="shead"><span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span><div><h2>${title}</h2><p class="lead">${lead}</p></div>${mine ? `<b class="bigpay" id="rPay">+0</b>` : ''}</div>
@@ -679,7 +707,7 @@ function resultSlip(w, parts, x){
     const finish = () => {
       if (done) return; done = true;
       slip.querySelectorAll('.wait').forEach(e => e.classList.remove('wait'));
-      if (win){ slip.querySelector('#rFan').textContent = w.res.fan; slip.querySelector('#rPts').textContent = w.val; const bp = slip.querySelector('#rPay'); if (bp){ bp.textContent = '+' + w.pay[0]; bp.classList.add('land'); } S.revealN = parts.groups.length; S.revealFast = true; render(); }
+      if (win){ const bp = slip.querySelector('#rPay'); if (bp){ bp.textContent = '+' + w.pay[0]; bp.classList.add('land'); } S.revealN = parts.groups.length; S.revealFast = true; render(); }
     };
     const go = v => { alive = false; leave(root, 200); if (my !== token) rej(ABORT); else res(v); };
     slip.addEventListener('click', e => {
@@ -687,7 +715,7 @@ function resultSlip(w, parts, x){
       if (e.target.closest('[data-share]')){ shareCard(w); return; }
       const b = e.target.closest('[data-r]');
       if (b && onl && x.last){ finish(); go(b.dataset.r); if (b.dataset.r === 'online'){ goHome(); setTimeout(openOnline, 260); } else goHome(); return; }
-      if (b && net){ finish(); b.disabled = true; b.textContent = x.last ? 'Going back to the table' : 'Ready for the next hand'; NET.iAmNext(); return; }
+      if (b && net){ finish(); b.disabled = true; b.textContent = x.last ? 'Going back to the table…' : 'Ready! Waiting for the others…'; NET.iAmNext(); return; }
       if (b){ finish(); go(b.dataset.r); return; }
       finish(); // a tap anywhere else on the slip shows the whole count at once
     });
@@ -702,18 +730,17 @@ function resultSlip(w, parts, x){
       if (hr){ hr.classList.remove('wait'); const gs = [...hr.querySelectorAll(".hg")]; gs.forEach(g => g.classList.add('wait'));
         for (let k = 0; k < gs.length && ok(); k++){ gs[k].classList.remove('wait'); S.revealN = k + 1; render(); await wait(x.big ? 300 : 210); } }
       const els = [...slip.querySelectorAll('.lines .ln:not(.hand):not(.tot)')];
-      let fan = 0; const fanEl = slip.querySelector('#rFan'), totEl = slip.querySelector('.ln.tot');
-      if (totEl && ok()){ totEl.classList.remove('wait'); }
+      const totEl = slip.querySelector('.ln.tot');
       for (let i = 0; i < els.length && ok(); i++){
         els[i].classList.remove('wait'); snd(i === els.length - 1 ? 'place' : 'tick');
-        fan += scoring[i].fan; fanEl.textContent = fan;
         await wait(x.big ? 380 : 260);
       }
       if (!ok()) return;
-      const pts = slip.querySelector('#rPts');
+      // the total appears only once every line is in, already showing its value: it never reads 0
+      if (totEl) totEl.classList.remove('wait');
       const bp = slip.querySelector('#rPay');
       if (bp) bp.classList.add('counting');
-      for (let k = 1; k <= 12 && ok(); k++){ pts.textContent = Math.round(w.val * k / 12 / 10) * 10; if (bp) bp.textContent = '+' + Math.round(w.pay[0] * k / 12 / 10) * 10; if (bp && k % 3 === 0) snd('tick'); await wait(36); }
+      for (let k = 1; k <= 12 && ok(); k++){ if (bp) bp.textContent = '+' + Math.round(w.pay[0] * k / 12 / 10) * 10; if (bp && k % 3 === 0) snd('tick'); await wait(36); }
       if (bp && ok()){ bp.classList.add('land'); snd('place'); }
       if (ok()){ finish(); if (mine && x.big) paintWin(1700); }
     })();

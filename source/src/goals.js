@@ -11,7 +11,7 @@ function dayPlayed(){
   const k = dayKey(), d = profile.days; if (d.last === k) return null;
   const y = new Date(); y.setDate(y.getDate() - 1); const k1 = dayKey(y); y.setDate(y.getDate() - 1); const k2 = dayKey(y);
   d.run = d.last === k1 || d.last === k2 ? d.run + 1 : 1; d.last = k; d.best = Math.max(d.best || 0, d.run);
-  return d.run >= 2 ? `${d.run} days in a row.` : null;
+  return d.run >= 2 ? `You've played ${d.run} days in a row!` : null;
 }
 const dayRun = () => { const d = profile.days, y = new Date(); y.setDate(y.getDate() - 2); return d.last && d.last >= dayKey(y) ? d.run : 0; };
 
@@ -19,9 +19,9 @@ const dayRun = () => { const d = profile.days, y = new Date(); y.setDate(y.getDa
 const WEEK_GOALS = [
   { id: 'wins8',   text: n => `Win 8 hands`,                  need: 8, ev: e => e.kind === 'win' },
   { id: 'first2',  text: n => `Finish first in 2 games`,      need: 2, ev: e => e.kind === 'match' && e.place === 1 },
-  { id: 'big3',    text: n => `Win 3 hands of 3 faan or more`, need: 3, ev: e => e.kind === 'win' && e.fan >= 3 },
+  { id: 'big3',    text: n => `Win 3 hands worth 40 points or more`, need: 3, ev: e => e.kind === 'win' && e.fan >= 3 },
   { id: 'daily4',  text: n => `Play the Daily Hand on 4 days`, need: 4, ev: e => e.kind === 'daily' },
-  { id: 'calls10', text: n => `Take 10 tiles with calls`,      need: 10, ev: e => e.kind === 'claim' },
+  { id: 'calls10', text: n => `Take 10 thrown tiles`,            need: 10, ev: e => e.kind === 'claim' },
   { id: 'online2', text: n => `Finish 2 online games`,         need: 2, ev: e => e.kind === 'online' },
   { id: 'self3',   text: n => `Win 3 hands on your own draw`,  need: 3, ev: e => e.kind === 'win' && e.self },
   { id: 'hands20', text: n => `Play 20 hands`,                 need: 20, ev: e => e.kind === 'hand' },
@@ -41,7 +41,7 @@ function weekEvent(ev){
   for (const g of weekGoals()){
     if (w.done[g.id] || !g.ev(ev)) continue;
     w.prog[g.id] = (w.prog[g.id] || 0) + 1;
-    if (w.prog[g.id] >= g.need){ w.done[g.id] = true; profile.themePts += 2; news.push(...cosGain(2, 'Weekly goal done: ' + g.text().toLowerCase() + '.')); }
+    if (w.prog[g.id] >= g.need){ w.done[g.id] = true; profile.themePts += 2; news.push(...cosGain(2, 'Weekly goal complete: ' + g.text().replace(/^./, c => c.toLowerCase()) + '.')); }
   }
   return news;
 }

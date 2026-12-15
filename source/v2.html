@@ -356,9 +356,9 @@ const BONUS_NAME = ['Plum','Orchid','Chrysanthemum','Bamboo','Spring','Summer','
 const suitOf = t => t < 27 ? Math.floor(t / 9) : -1;
 const numOf = t => t % 9 + 1;
 function tName(t){
-  if (t < 27) return numOf(t) + ' ' + SUIT_NAME[suitOf(t)];
+  if (t < 27) return numOf(t) + ' of ' + SUIT_NAME[suitOf(t)];
   if (t < 34) return ['East Wind','South Wind','West Wind','North Wind','Red Dragon','Green Dragon','White Dragon'][t - 27];
-  return BONUS_NAME[t - 34] + (t < 38 ? ' (flower ' : ' (season ') + ((t - 34) % 4 + 1) + ')';
+  return BONUS_NAME[t - 34] + (t < 38 ? ' (Flower ' : ' (Season ') + ((t - 34) % 4 + 1) + ')';
 }
 function tLabel(t){ return t < 27 ? String(numOf(t)) : ''; }
 const C = { red:'#B3261E', green:'#1E6B3A', blue:'#1F3A6B', ink:'#1A1A1A', ivory:'#f6efdf' };

@@ -66,28 +66,29 @@ function render(){
   // calls: a quiet row at the table edge. Pass and every call are the same size; nothing is chosen for you
   const acts = ui.actions || [], lvl = ui.level || callLevel(), showRec = (lvl === 'guided' && settings.coach === 2) || S.showRec || S.mode === 'tut';
   const whys = acts.filter(a => a.why && (a.kind !== 'pass' || acts.length === 1)), distinct = new Set(whys.map(a => a.why)), why = (distinct.size > 1 && lvl !== 'guided' ? whys.map(a => `<div>${a.label}: ${a.why.replace(/^./, m => m.toLowerCase())}</div>`) : [...distinct].map(w => `<div>${w}</div>`)).join('');
-  const key = acts.map(a => a.label + (a.why || '')).join('|') + showRec + lvl + ui.mode;
+  const noteUp = !!(S.callout && S.callout.at === 'actions'); // a note above the buttons already explains them
+  const key = acts.map(a => a.label + (a.why || '')).join('|') + showRec + lvl + ui.mode + noteUp;
   const box = $('#actions');
   if (box._k !== key){
     box._k = key;
     box.className = 'lv-' + lvl + (ui.mode === 'claim' ? ' claim' : '');
     // the old row fades where it stood; the new buttons rise in one after another, 30 ms apart
     [...box.children].forEach(c => { if (c.classList.contains('leaving')) return; c.classList.add('actout'); leave(c, 150); });
-    if (acts.length) box.insertAdjacentHTML('beforeend', (why && ui.mode === 'claim' ? `<div class="whyline">${why}</div>` : '') + `<div class="calls">${acts.map((a, i) => `<button class="call k-${a.kind} ${showRec && a.rec ? 'rec' : ''}" data-act="${i}" style="--i:${i}"><span class="lb">${a.label}</span>${a.key && a.key.length === 1 && a.key !== ' ' ? `<kbd>${a.key.toUpperCase()}</kbd>` : a.key === ' ' ? '<kbd>Space</kbd>' : ''}</button>`).join('')}</div>`);
+    if (acts.length) box.insertAdjacentHTML('beforeend', (why && ui.mode === 'claim' && !noteUp ? `<div class="whyline">${why}</div>` : '') + `<div class="calls">${acts.map((a, i) => `<button class="call k-${a.kind} ${showRec && a.rec ? 'rec' : ''}" data-act="${i}" style="--i:${i}"><span class="lb">${a.label}</span>${a.key && a.key.length === 1 && a.key !== ' ' ? `<kbd>${a.key.toUpperCase()}</kbd>` : a.key === ' ' ? '<kbd>Space</kbd>' : ''}</button>`).join('')}</div>`);
   }
   document.body.classList.toggle('moment', !!ui.moment);
   document.body.classList.toggle('picking', ui.mode === 'chowpick');
   // one quiet line, and the tiles you are waiting for
   let msg = S.say && S.say.until > Date.now() ? S.say.text : (ui.coach || '');
   // while the others play, name what was just thrown so the table is easy to follow
-  if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `<i class="dot" style="background:${SEAT[S.lastDiscard.from].bright}"></i>${S.players[S.lastDiscard.from].name} threw ${tileHTML(d.t)} ${tName(d.t)}`; }
+  if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `<i class="dot" style="background:${SEAT[S.lastDiscard.from].bright}"></i>${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
   swapFade($('#coach'), msg || '');
   let g = '';
   if (S.turn !== -1 && S.mode !== 'lesson'){
     if (me.hand.length % 3 === 1) S.waits = myWaits();
     const w = S.waits || [];
-    if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near">Win on</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} left">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
-    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim">${st + 1} tiles to go</span>`; }
+    if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near">You win with</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
+    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim">${st + 1} tiles from winning</span>`; }
   }
   swapFade($('#ghosts'), g);
   $('#bSort').hidden = !manualRack();
@@ -123,7 +124,7 @@ function callStroke(pi, type, ms = 950){
   if (S.mode === 'net') NET.fx('stroke', { pi, type, ms });
   const p = V.seatXY(pi, pi === 0 ? 5 : 6.5), el = document.createElement('div');
   el.className = 'stroke'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.color = SEAT[pi].bright; el.style.setProperty('--ms', ms + 'ms');
-  el.innerHTML = `<b>${GLYPH[type]}</b><span>${type === 'win' ? (pi === 0 ? 'You win' : S.players[pi].name + ' wins') : S.players[pi].name + ': ' + type[0].toUpperCase() + type.slice(1)}</span>`;
+  el.innerHTML = `<b>${GLYPH[type]}</b><span>${type === 'win' ? (pi === 0 ? 'You win!' : S.players[pi].name + ' wins') : (pi === 0 ? 'You' : S.players[pi].name) + ': ' + type[0].toUpperCase() + type.slice(1) + '!'}</span>`;
   $('#strokes').appendChild(el); setTimeout(() => el.remove(), ms + 500);
 }
 
@@ -135,21 +136,21 @@ function explainHit(hit){
   if (S.mode === 'lesson' && typeof lessonTap === 'function' && lessonTap(hit)) return;
   if (S.claimWin && hit.kind === 'tile' && hit.id === S.claimWin.id){ S.claimWin.tap(); return; }
   if (S.ui && S.ui.mode === 'read'){ S.ui.resolve(); return; }
-  if (hit.kind === 'marker') return say(`${WIND_NAME[S.roundWind]} round. ${S.wall.length} tiles left.`, 3600);
+  if (hit.kind === 'marker') return say(`The round wind is ${WIND_NAME[S.roundWind]}. ${S.wall.length} tiles are left in the wall.`, 3600);
   if (hit.kind === 'plaque'){ snd('pick'); return V.lookAtSeat(hit.pi === V.lookSeat ? 0 : hit.pi); }
   const id = hit.id;
   for (let pi = 0; pi < 4; pi++){
     const p = S.players[pi], who = pi === 0 ? 'You' : p.name;
     const d = p.discards.find(x => x.id === id);
-    if (d) return say(`${explainTile(d.t)} ${unseenFor(0)[d.t]} unseen.`, 4200);
+    if (d) return say(`${explainTile(d.t)} ${hiddenLine(unseenFor(0)[d.t])}`, 4200);
     const m = p.melds.find(m => m.tiles.some(x => x.id === id));
-    if (m) return say(`${pi === 0 ? 'Your' : who + '\'s'} ${m.type === 'chow' ? 'Chow' : m.type === 'pung' ? 'Pung' : 'Kong'}.`, 5200);
+    if (m) return say(`${pi === 0 ? 'Your' : who + '\'s'} ${m.type === 'chow' ? 'Chow (a run of 3)' : m.type === 'pung' ? 'Pung (3 of a kind)' : 'Kong (4 of a kind)'}.`, 5200);
     const f = p.flowers.find(x => x.id === id);
     if (f) return say(explainTile(f.t), 5200);
-    if (pi > 0 && p.hand.some(x => x.id === id)) return say(S.turn === -1 && p.hand.find(x => x.id === id).t >= 0 ? explainTile(p.hand.find(x => x.id === id).t) : `${who}: ${p.hand.length} tiles, hidden.`, 4200);
+    if (pi > 0 && p.hand.some(x => x.id === id)) return say(S.turn === -1 && p.hand.find(x => x.id === id).t >= 0 ? explainTile(p.hand.find(x => x.id === id).t) : `${who}'s hand: ${p.hand.length} tiles, kept hidden.`, 4200);
     if (pi === 0 && S.turn === -1){ const h = p.hand.find(x => x.id === id); if (h) return say(explainTile(h.t), 5200); }
   }
-  if (S.wall.some(x => x.id === id)) say(`Wall: ${S.wall.length} left. Empty wall, no winner.`, 3600);
+  if (S.wall.some(x => x.id === id)) say(`The wall has ${S.wall.length} tiles left to draw. If it runs out, nobody wins.`, 3600);
 }
 
 document.addEventListener('click', e => {
@@ -172,8 +173,8 @@ document.addEventListener('click', e => {
     else {
       S.selected = id; S.selXY = q ? { x: q.x, y: q.y } : null; snd('pick');
       const x = S.players[0].hand.find(h => h.id === id);
-      const n = x ? onTable(x.t) : 0, tbl = n ? ` ${n} already out on the table, marked in blue.` : '';
-      if (x && settings.coach && S.mode !== 'tut') say(explainTile(x.t) + tbl, 4200); else if (x && n) say(`${tName(x.t)}:${tbl}`, 3200); else render();
+      const n = x ? onTable(x.t) : 0, tbl = n ? ` ${n} more ${n === 1 ? 'is' : 'are'} already face up on the table (marked in blue).` : '';
+      if (x && settings.coach && S.mode !== 'tut') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 4200); else if (x && n) say(`${tName(x.t)}.${tbl}`, 3200); else render();
     }
   }
 });
@@ -209,7 +210,7 @@ $('#hand').addEventListener('focusin', e => { const t = e.target.closest('.tile'
 $('#hand').addEventListener('focusout', () => V.setFocus(null));
 $('#bHint').onclick = hint;
 const PACE_NAME = { relaxed:'Relaxed', normal:'Normal', fast:'Fast' };
-$('#bPace').onclick = () => { const o = ['relaxed', 'normal', 'fast']; settings.pace = o[(o.indexOf(settings.pace) + 1) % 3]; save(); snd('pick'); if (S){ say(`Speed: ${PACE_NAME[settings.pace]}.`, 1400); render(); } };
+$('#bPace').onclick = () => { const o = ['relaxed', 'normal', 'fast']; settings.pace = o[(o.indexOf(settings.pace) + 1) % 3]; save(); snd('pick'); if (S){ say(`Game speed: ${PACE_NAME[settings.pace]}.`, 1400); render(); } };
 $('#bView').onclick = () => onTableView(!V.tableView);
 $('#bSort').onclick = () => sortOnce();
 function onTableView(on){ if (!S) return; V.setTableView(on); snd('pick'); render(); }
@@ -244,11 +245,11 @@ function onHold(hit, x, y){
   if (!S && !hit.page) return;
   const el = $('#info'), t = hit.t;
   let html;
-  if (t == null || t < 0) html = `<b>A face-down tile</b><span>${hit.id != null && S && S.wall.some(w => w.id === hit.id) ? `Wall: ${S.wall.length} left` : 'Hidden'}</span>`;
+  if (t == null || t < 0) html = `<b>A face-down tile</b><span>${hit.id != null && S && S.wall.some(w => w.id === hit.id) ? `Part of the wall. ${S.wall.length} tiles left to draw.` : 'Nobody can see it but its owner.'}</span>`;
   else {
-    const kind = t < 27 ? `${SUIT_NAME[suitOf(t)]}, number ${numOf(t)}` : t < 31 ? 'Wind. Matches only itself.' : t < 34 ? 'Dragon. Matches only itself.' : 'Bonus. Set aside, draw again.';
+    const kind = t < 27 ? `${SUIT_NAME[suitOf(t)]} suit, number ${numOf(t)}.` : t < 31 ? 'A Wind. It only matches other copies of itself.' : t < 34 ? 'A Dragon. It only matches other copies of itself.' : 'A bonus tile. It is set aside, and you draw another tile.';
     const unseen = S && S.mode !== 'lesson' && S.turn !== -1 && t < 34 ? unseenFor(0)[t] : null;
-    html = `<div class="ih">${tileHTML(t)}<b>${tName(t)}</b></div><span>${kind}</span>${unseen != null ? `<span>${unseen} of 4 unseen</span>` : t < 34 ? '<span>4 of each</span>' : ''}`;
+    html = `<div class="ih">${tileHTML(t)}<b>${tName(t)}</b></div><span>${kind}</span>${unseen != null ? `<span>${unseen} of the 4 copies are still hidden.</span>` : t < 34 ? '<span>There are 4 copies of this tile.</span>' : ''}`;
     if (S && t < 34){ S.holdT = t; V.sync(); }
   }
   el.innerHTML = html; fadeShow(el);
@@ -314,7 +315,7 @@ const LENGTHS = [[1, 'One hand', 'One hand'], [4, 'Four hands', 'Four hands'], [
 /* the title screen: the name, one big Play, three small round buttons, and sound in the corner */
 function renderHome(quiet, delay = 0){
   const r = peekResume();
-  const resume = r ? (r.totalHands > 1 ? `Hand ${r.handNo + 1} of ${r.totalHands}` : 'Your hand is waiting') : '';
+  const resume = r ? (r.totalHands > 1 ? `Hand ${r.handNo + 1} of ${r.totalHands}` : 'Your game is waiting') : '';
   const atTable = NET.active() && NET.table;
   $('#screen-home').innerHTML = `<div class="corner r" data-audio></div>
     <div class="title">
@@ -332,7 +333,8 @@ function renderHome(quiet, delay = 0){
   audioButtons($('#screen-home [data-audio]'));
   const hs = $('#screen-home'); hs.classList.remove('home-in'); hs.style.setProperty('--d', delay + 'ms');
   if (!quiet){ void hs.offsetWidth; hs.classList.add('home-in'); }
-  $('#hPlay').onclick = () => { arm(); if (!profile.asked && !profile.tut){ firstPlay(); startGame('tut'); return; } firstPlay(); playOrResume(); };
+  // the very first Play starts the short lesson (it has a Skip button), then the guided first hand
+  $('#hPlay').onclick = () => { arm(); if (!profile.asked && !profile.tut){ firstPlay(); startLesson(true); return; } firstPlay(); playOrResume(); };
   $('#hHow').onclick = () => { arm(); profile.asked = true; save(); startLesson(!profile.tut); };
   $('#hFriends').onclick = () => { arm(); openFriends(); };
   if ($('#hOnline')) $('#hOnline').onclick = () => { arm(); openOnline(); };
@@ -350,7 +352,7 @@ function firstPlay(){
 
 /* ---------------- the book: collection, tables, today, rules, settings ---------------- */
 let bookTab = 'hands', lessonIdx = 0;
-const TABS = [['hands', 'Hands'], ['tables', 'Tables'], ['today', 'Today'], ['records', 'Records']];
+const TABS = [['hands', 'Bonuses'], ['tables', 'Tables'], ['today', 'Today'], ['records', 'Records']];
 const PANEL = { settings: 'Settings', rules: 'How to play' };
 function closeBook(){ closeOverlay(); if (S) render(); else renderHome(true); }
 /* one menu button holds everything used now and then */
@@ -360,10 +362,10 @@ function openMenu(){
   const inGame = !!S, net = inGame && S.mode === 'net', db = profile.daily[dayKey()];
   const root = setOverlay(`<div class="overlay"><div class="menu paper" role="dialog" aria-modal="true" aria-label="Menu">
     <h2>${inGame ? 'Paused' : 'Menu'}</h2>
-    ${inGame ? `<button class="gb big red" data-m="close">${ICON.play}Resume</button>` : `<button class="gb gold" data-m="daily">Daily hand${db !== undefined ? ` <small style="font:400 15px/1 var(--body);opacity:.8">best ${db > 0 ? '+' : ''}${db}</small>` : ''}</button>`}
+    ${inGame ? `<button class="gb big red" data-m="close">${ICON.play}Resume</button>` : `<button class="gb gold" data-m="daily">Daily Hand <small style="font:400 15px/1 var(--body);opacity:.8">${db !== undefined ? `your best today: ${db > 0 ? '+' : ''}${db}` : 'same tiles for everyone today'}</small></button>`}
     <div class="row2"><button class="gb" data-m="settings">${ICON.gear}Settings</button><button class="gb" data-m="rules">${ICON.help}Rules</button></div>
     <button class="gb" data-m="book">Collection <small style="font:400 15px/1 var(--body);opacity:.7">${stampCount()}/${COLLECTION.length}</small></button>
-    ${inGame ? `<div class="row2">${S.mode === 'play' ? '<button class="gb" data-m="new">New game</button>' : S.mode === 'tut' ? '<button class="gb" data-m="skip">Skip</button>' : ''}<button class="gb dark" data-m="home" ${S.mode === 'play' || S.mode === 'tut' ? '' : 'style="grid-column:1/-1"'}>${net ? 'Leave table' : 'Quit'}</button></div>` : '<button class="gb dark" data-m="close">Close</button>'}
+    ${inGame ? `<div class="row2">${S.mode === 'play' ? '<button class="gb" data-m="new">New game</button>' : S.mode === 'tut' ? '<button class="gb" data-m="skip">Skip guide</button>' : ''}<button class="gb dark" data-m="home" ${S.mode === 'play' || S.mode === 'tut' ? '' : 'style="grid-column:1/-1"'}>${net ? 'Leave table' : 'Quit to home'}</button></div>` : '<button class="gb dark" data-m="close">Close</button>'}
   </div></div>`);
   pressSounds(root);
   root.addEventListener('click', e => {
@@ -401,25 +403,25 @@ function openBook(tab){
 function drawTab(){
   const el = $('#bbody'); if (!el) return; el.scrollTop = 0;
   if (bookTab === 'hands'){
-    el.innerHTML = `<p class="blead">Win one to stamp it.</p><div class="cards">${COLLECTION.map(c => {
+    el.innerHTML = `<p class="blead">Every way a hand can score extra. Win a hand with one to stamp it here.</p><div class="cards">${COLLECTION.map(c => {
       const d = profile.stamps[c.id];
-      return `<div class="card ${d ? 'got' : ''}"><div class="ch"><b>${c.name}</b><span>${c.fan} faan</span></div>${rowHTML(c.ex, d ? '' : 'sil')}<p>${d ? c.hint : c.hint}</p>${d ? `<span class="stamp"><i>印</i>${niceDate(d)}</span>` : ''}</div>`; }).join('')}</div>`;
+      return `<div class="card ${d ? 'got' : ''}"><div class="ch"><b>${c.name}</b><span>${worthText(c)}</span></div>${rowHTML(c.ex, d ? '' : 'sil')}<p>${d ? c.hint : c.hint}</p>${d ? `<span class="stamp"><i>印</i>${niceDate(d)}</span>` : ''}</div>`; }).join('')}</div>`;
   } else if (bookTab === 'tables'){
     const nt = nextTheme();
-    el.innerHTML = `<p class="blead">${nt ? `Finish quests and games to open new tables. Next: ${nt.name}, ${profile.themePts} of ${nt.need}.` : 'All six tables are open.'}</p><div class="swatches">${THEMES.map(t => {
+    el.innerHTML = `<p class="blead">${nt ? `Finish quests and games to open new tables. Next: ${nt.name} (${profile.themePts} of ${nt.need} done).` : 'All six tables are open.'}</p><div class="swatches">${THEMES.map(t => {
       const open = themeOpen(t), c = n => '#' + n.toString(16).padStart(6, '0');
-      return `<button class="sw ${profile.theme === t.id ? 'on' : ''}" data-theme="${t.id}" data-open="${open ? 1 : 0}"><span class="felt" style="background:${c(t.felt)}"><i class="rl" style="background:${t.wood === 'light' ? '#b08a5a' : '#4a2e1c'};box-shadow:inset 0 0 0 99px ${c(t.rail)}55"></i><i class="bk" style="background:${c(t.back)}"></i><i class="iv"></i></span><b>${t.name}</b><small>${open ? (profile.theme === t.id ? 'In use' : 'Tap to use') : `Opens in ${t.need - profile.themePts}. Tap to preview.`}</small></button>`; }).join('')}</div>${cosHTML()}`;
+      return `<button class="sw ${profile.theme === t.id ? 'on' : ''}" data-theme="${t.id}" data-open="${open ? 1 : 0}"><span class="felt" style="background:${c(t.felt)}"><i class="rl" style="background:${t.wood === 'light' ? '#b08a5a' : '#4a2e1c'};box-shadow:inset 0 0 0 99px ${c(t.rail)}55"></i><i class="bk" style="background:${c(t.back)}"></i><i class="iv"></i></span><b>${t.name}</b><small>${open ? (profile.theme === t.id ? 'In use' : 'Tap to use') : `Opens after ${t.need - profile.themePts} more. Tap to preview.`}</small></button>`; }).join('')}</div>${cosHTML()}`;
     el.querySelectorAll('[data-cos]').forEach(b => b.onclick = () => { const [k, id] = b.dataset.cos.split(':'), it = cosItem(k, id), open = cosOpen(it); snd('pick');
       peek(`${it.name} ${COS_NAME[k].toLowerCase()}${open ? '' : `. Opens after ${it.need - profile.cosPts} more.`}`, { [k]: id }, open, () => { profile.cos[k] = id; save(); snd('place'); }); });
     el.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { const t = themeOf(b.dataset.theme);
       if (b.dataset.open === '1'){ profile.theme = t.id; save(); V.applyTheme(t); applyCos(); snd('place'); drawTab(); }
-      else { snd('pick'); peek(`${t.name}. Opens after ${t.need - profile.themePts} more quests or games.`, {}, false, null, t.id); } });
+      else { snd('pick'); peek(`${t.name}. It opens after ${t.need - profile.themePts} more quests or games.`, {}, false, null, t.id); } });
   } else if (bookTab === 'today'){
     const ri = rankInfo(), qs = todaysQuests(), nt = nextTheme(), db = profile.daily[dayKey()];
-    el.innerHTML = `<div class="rankbig"><span class="rseal">${ri.seal}</span><div><b>${ri.name}</b><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div><small>${ri.next ? `${ri.into} of ${ri.need} points to ${ri.next}` : 'The top rank'}</small></div></div>
+    el.innerHTML = `<div class="rankbig"><span class="rseal">${ri.seal}</span><div><b>${ri.name}</b><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'The top rank'}</small></div></div>
       <div class="ladder">${RANKS.map((r, i) => `<span class="${i <= ri.i ? 'on' : ''}"><i>${r.seal}</i>${r.name}</span>`).join('')}</div>
       <h3>Today's quests</h3><div class="quests">${qs.map(q => `<div class="${profile.quests.done[q.id] ? 'done' : ''}"><i></i>${q.text}</div>`).join('')}</div>
-      <p class="blead">${nt ? `Each quest moves you one step toward the ${nt.name} table: ${profile.themePts} of ${nt.need}.` : 'Every table is open. Quests still count toward your record.'}</p>
+      <p class="blead">${nt ? `Each quest you finish brings you one step closer to the ${nt.name} table (${profile.themePts} of ${nt.need}).` : 'Every table is open. Quests still count toward your record.'}</p>
       ${weeklyHTML()}`;
     $('#wkPlay').onclick = () => { closeOverlay(); arm(); startGame('weekly'); };
   } else if (bookTab === 'records'){
@@ -427,7 +429,7 @@ function drawTab(){
   } else if (bookTab === 'rules'){
     const L = LESSONS[lessonIdx], last = lessonIdx === LESSONS.length - 1;
     const quiz = L.quiz ? `<div class="quiz"><div class="quiz-q">${L.quiz.q}</div><div class="quiz-opts">${L.quiz.opts.map((o, i) => `<button class="quiz-opt" data-q="${i}">${rowHTML(o[0])}</button>`).join('')}</div><div class="quiz-fb" id="qfb"></div></div>` : '';
-    el.innerHTML = `${lessonIdx === 0 && !S ? `<div class="tryrow"><button class="gb sm jade" id="sLesson">Tile lesson</button><button class="gb sm" id="sTut">Guided hand</button></div>` : ''}<article class="page"><h2>${L.title}</h2>${L.body()}${quiz}</article>
+    el.innerHTML = `${lessonIdx === 0 && !S ? `<div class="tryrow"><button class="gb sm jade" id="sLesson">Play the lesson</button><button class="gb sm" id="sTut">Guided first hand</button></div>` : ''}<article class="page"><h2>${L.title}</h2>${L.body()}${quiz}</article>
       <div class="booknav"><button class="gb sm" id="lPrev" ${lessonIdx === 0 ? 'disabled' : ''}>${ICON.back}Back</button><span class="pg">${lessonIdx + 1} / ${LESSONS.length}</span><button class="gb sm red" id="lNext" ${last ? 'disabled' : ''}>Next</button></div>`;
     const sl1 = $('#sLesson'); if (sl1) sl1.onclick = () => { closeOverlay(); arm(); startLesson(); };
     const st1 = $('#sTut'); if (st1) st1.onclick = () => { closeOverlay(); arm(); startGame('tut'); };
@@ -444,18 +446,18 @@ function drawTab(){
       ${row('Music', `<div class="sw2">${sl('music')}${seg('musicOn', [[true,'On'],[false,'Off']])}</div>`)}
       ${row('Sound', `<div class="sw2">${sl('sfx')}${seg('sfxOn', [[true,'On'],[false,'Off']])}</div>`)}
       <div class="sgroup">Game</div>
-      ${row('Opponents', seg('difficulty', STYLES.map((s, i) => [i, s.name])), 'Next game')}
-      ${row('Hands', seg('length', [[1, '1'], [4, '4'], [16, '16']]), 'Next game')}
+      ${row('Opponents', seg('difficulty', STYLES.map((s, i) => [i, s.name])), 'Starts next game')}
+      ${row('Hands per game', seg('length', [[1, '1'], [4, '4'], [16, '16']]), 'Starts next game')}
       ${row('Speed', seg('pace', [['relaxed','Calm'],['normal','Normal'],['fast','Fast']]))}
-      ${row('Coach', seg('coach', [[2,'Full'],[1,'Some'],[0,'Off']]))}
-      ${row('Call buttons', seg('calls', [['guided','Explained'],['standard','Plain'],['expert','None']]), settings.calls === 'expert' ? 'Tap a throw fast to take it' : '')}
+      ${row('Coach tips', seg('coach', [[2,'Lots'],[1,'Some'],[0,'Off']]))}
+      ${row('Button help', seg('calls', [['guided','Explained'],['standard','Short'],['expert','Off']]), settings.calls === 'expert' ? 'No buttons: tap a thrown tile quickly to take it' : 'Explains the Chow, Pung, Kong and Win buttons')}
       <div class="sgroup">Tiles</div>
-      ${row('Number tags', tog('helpers'))}
-      ${row('Big rack', tog('big'))}
-      ${row('Auto sort', seg('autoSort', [['on','On'],['off','Off']]))}
+      ${row('Number tags', tog('helpers'), 'Small numbers in the corner of each tile')}
+      ${row('Big tiles', tog('big'), 'Makes the tiles in your hand bigger')}
+      ${row('Auto sort', seg('autoSort', [['on','On'],['off','Off']]), 'Keeps your tiles in order')}
       ${row('Sort by', seg('sortStyle', [['suit','Suit'],['sets','Sets']]))}
-      ${row('One-tap throw', tog('oneTap'))}
-      ${row('Graphics', seg('quality', [['auto','Auto'],[2,'High'],[1,'Mid'],[0,'Low']]), settings.quality === 'auto' ? 'Now ' + ['Low', 'Mid', 'High'][V.tier] : '')}
+      ${row('One-tap throw', tog('oneTap'), 'Throw a tile away with one tap instead of two')}
+      ${row('Graphics', seg('quality', [['auto','Auto'],[2,'High'],[1,'Mid'],[0,'Low']]), settings.quality === 'auto' ? 'Right now: ' + ['Low', 'Mid', 'High'][V.tier] : '')}
       ${navigator.vibrate ? row('Vibration', tog('haptics')) : ''}`;
     el.querySelectorAll('.seg').forEach(sg => sg.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
