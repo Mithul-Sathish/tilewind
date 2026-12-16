@@ -723,3 +723,8 @@ body.athome #veil::before{background:rgba(10,6,3,.16)}
 /* the tip bubble: its arrow points at the exact tile (--ax), with a stem down to it when the bubble sits higher (--stem) */
 #callout::after{left:var(--ax,50%)}
 #callout::before{content:"";position:absolute;left:var(--ax,50%);top:100%;width:3px;height:var(--stem,0px);margin-left:-1.5px;background:#EFE4CC;border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+/* the call splash: the English word big, the Chinese character as a small stamp */
+.stroke .sw{position:relative;display:block;font:600 clamp(40px,8vmin,64px)/1 var(--display);font-style:normal;color:#FFF3DA;letter-spacing:.01em;text-shadow:0 3px 0 rgba(0,0,0,.45),0 6px 18px rgba(0,0,0,.6);animation:wipe .26s cubic-bezier(.5,0,.3,1) both}
+.stroke .sw b{position:absolute;right:-.62em;top:-.42em;font:400 .5em/1 var(--brush);color:#FFF3DA;background:currentColor;padding:.12em .14em .18em;border-radius:4px;text-shadow:none;animation:none}
+.stroke .sw b{background:var(--sc,#A8281E)}
+.stroke small{display:block;margin-top:6px;font:600 20px/1 var(--display);color:var(--sc,#F1E7CB);text-shadow:0 1px 3px rgba(0,0,0,.9);text-align:center}

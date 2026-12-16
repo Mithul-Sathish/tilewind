@@ -51,7 +51,7 @@ const LESSONS = [
       <div class="grp"><b>Win!</b><span>You can take your winning tile from any player.</span></div>
     </div>
     <p>If two players want the same tile, a win beats a Pung, and a Pung beats a Chow.</p>
-    <p class="small">A set made with a taken tile is placed face up, and you lose the Hidden hand bonus.</p>` },
+    <p class="small">A set made with a taken tile moves to the end of your rack for everyone to see. Your hand then can't get the ×2 Hidden hand bonus (for sets made only from tiles you drew).</p>` },
   { title:'Points', body:() => `
     <p class="big">Every win is worth 10 points. Each bonus doubles it.</p>
     <div class="tbl-wrap"><table class="cmp pts"><tr><th>Bonus</th><th>Worth</th></tr>

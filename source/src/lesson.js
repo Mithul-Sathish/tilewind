@@ -77,7 +77,7 @@ const typeOfId = id => id < 136 ? Math.floor(id / 4) : 34 + (id - 136);
 /* the Winds and Dragons, each with its sign; the White Dragon is the tile with an empty frame */
 const HON_SIGN = ['東', '南', '西', '北', '中', '發', '▢'];
 const KEY_HON = `<div class="key hon" aria-label="Key: Winds and Dragons">${['East', 'South', 'West', 'North', 'Red', 'Green', 'White'].map((n, i) => `<span>${HON_SIGN[i]}<small>${n}</small></span>`).join('')}</div>`;
-const honName = t => t === 33 ? 'the White Dragon (the blank one)' : `the ${tName(t)} (${HON_SIGN[t - 27]})`;
+const honName = t => t === 33 ? 'the White Dragon (just a blue frame)' : `the ${tName(t)} (${HON_SIGN[t - 27]})`;
 const KEY_HAN = `<div class="key" aria-label="Key: Chinese numbers 1 to 9">${HAN_NUM.map((h, i) => `<span>${h}<small>${i + 1}</small></span>`).join('')}</div>`;
 const pause = ms => new Promise(r => setTimeout(r, ms));
 /* a tile thrown onto the table by another seat, as in a real game */
@@ -125,7 +125,7 @@ async function runLesson(){
         if (L.t === this.want){ raise(L); if (this.want === 18){ this.want = 24; lessonStatus('Yes, the bird is the 1 of Bamboo. Now tap the tile with 7 sticks.'); } else lessonStatus('Yes! That\'s the 7 of Bamboo.', true); }
         else lessonStatus(`${lessonName(L.t)}.` + (this.want === 18 ? ' Look for the bird.' : ' Count the sticks until you find 7.'));
       } });
-    await lessonStep({ n: 4, title: 'Characters', text: 'Characters tiles have a Chinese number on top. The red sign at the bottom is the same on every tile. Read the black sign on top with this key:',
+    await lessonStep({ n: 4, title: 'Characters', text: 'Characters tiles show a Chinese number on top. Don\'t worry: the small number in the corner tells you which one it is, and this key helps too:',
       key: KEY_HAN, task: 'Tap the 4. Its top sign looks like this: 四',
       enter(){ S.lay = lessonRow([0,1,2,3,4,5,6,7,8], 0); this.want = 3; },
       tap(L){
@@ -143,7 +143,7 @@ async function runLesson(){
       } });
     /* 6. winds and dragons */
     const honors = [27,28,29,30,31,32,33];
-    await lessonStep({ n: 6, title: 'Winds and Dragons', text: 'These tiles have no numbers: 4 Winds and 3 Dragons. Each one only matches copies of itself. The White Dragon is the blank one.',
+    await lessonStep({ n: 6, title: 'Winds and Dragons', text: 'These tiles have no numbers: 4 Winds and 3 Dragons. Each one only matches copies of itself. The White Dragon is the one with just a blue frame.',
       key: KEY_HON, task: 'Find the tile in the row that matches the tile above it.',
       enter(){ this.targets = [28, 32]; this.k = 0; this.lay(); },
       lay(){ const tg = this.targets[this.k], dz = this.shift || 0; S.lay = lessonRow(honors, 2.6).concat([{ id: lid(tg, 3), t: tg, x: 0, z: -.4 + LZ, s: 1.3, lift: .5, held: true }]); scaleLay(); if (dz) S.lay.forEach(L => L.z += dz); render(); },
@@ -158,7 +158,7 @@ async function runLesson(){
         } else lessonStatus(`That's ${honName(L.t)}. It doesn't match the tile above. Try another.`);
       } });
     /* 7. the three kinds of set */
-    await lessonStep({ n: 7, title: 'Sets: Chow, Pung, Kong', text: 'A Chow is 3 numbers in a row, all in one suit. A Pung is 3 of the same tile. A Kong is 4 of the same tile.',
+    await lessonStep({ n: 7, title: 'Sets: Chow, Pung, Kong', text: 'There are three kinds of set. CHOW: a run like 4-5-6, all one suit. PUNG: 3 of the same tile. KONG: 4 of the same tile (rare).',
       task: 'The 5 and 6 of Bamboo need one more tile to make a Chow. Tap it.',
       enter(){
         const top = lessonRow([10,11,12, 31,31,31, 8,8,8,8], -.6, 1.05, [2, 5]), mid = lessonRow([22,23,null], 1.5, 1.15);
@@ -216,7 +216,7 @@ async function runLesson(){
           if (act && act.type === 'chow'){ makeMeld(0, { type: 'chow', start: act.start }, d); S.players[3].discards.pop(); S.lastDiscard = null; S.newest = null; snd('chow'); callStroke(0, 'chow'); render(); break; }
           lessonStatus('This time, take it: press Chow.'); await pause(1200); if (!alive()) return;
         }
-        lessonStatus('Nice Chow! It now sits face up. You can take a Chow only from the player on your left (here, Mei). A Pung, a Kong or a win can come from anyone.', true);
+        lessonStatus('Nice Chow! It moves to the end of your rack so everyone can see it. You can take a Chow only from the player on your left (here, Mei). A Pung, a Kong or a win can come from anyone.', true);
       } });
     /* 10. winning, and what a win is worth */
     await lessonStep({ n: 10, seats: [1], title: 'Winning', text: 'When one more tile would finish your hand, watch for it. If anyone throws it away, or you draw it, press Win!',

@@ -132,7 +132,7 @@ if (!themeOpen(themeOf(profile.theme))) profile.theme = 'jade';
 const COLLECTION = [
   { id:'win',    name:'Winning hand',     fan:1,  re:/^Mahjong$/,            ex:[0,1,2,null,13,13,13,null,27,27], hint:'Four sets and a pair. Every win starts at 10 points.' },
   { id:'self',   name:'Own draw',         fan:1,  re:/^Self-drawn$/,         ex:[20,21,null,19],                  hint:'Draw the winning tile from the wall yourself.' },
-  { id:'conc',   name:'Hidden hand',      fan:1,  re:/^Concealed hand$/,     ex:[3,4,5,null,15,15,15],            hint:'Win without taking any thrown tiles.' },
+  { id:'conc',   name:'Hidden hand',      fan:1,  re:/^Concealed hand$/,     ex:[3,4,5,null,15,15,15],            hint:'Make all your sets from tiles you drew. Only the winning tile may be a thrown one.' },
   { id:'chows',  name:'All Chows',        fan:1,  re:/^All Chows$/,          ex:[0,1,2,null,12,13,14,null,22,23,24], hint:'Every set is a run, plus a pair.' },
   { id:'pungs',  name:'All Pungs',        fan:3,  re:/^All Pungs$/,          ex:[4,4,4,null,16,16,16,null,28,28,28], hint:'Four Pungs and a pair. No runs.' },
   { id:'red',    name:'Red Dragons',      fan:1,  re:/^Red Dragon pung/,     ex:[31,31,31],                       hint:'A Pung of Red Dragons.' },
@@ -156,7 +156,7 @@ const stampCount = () => COLLECTION.filter(c => profile.stamps[c.id]).length;
 const QUESTS = [
   { id:'win',    text:'Win a hand',                        test:e => e.kind === 'win' },
   { id:'self',   text:'Win on your own draw',              test:e => e.kind === 'win' && e.self },
-  { id:'conc',   text:'Win without taking any thrown tiles', test:e => e.kind === 'win' && e.concealed },
+  { id:'conc',   text:'Win without taking thrown tiles for your sets', test:e => e.kind === 'win' && e.concealed },
   { id:'dragon', text:'Win with three Dragons of a kind',        test:e => e.kind === 'win' && e.names.some(n => /Dragon pung/.test(n)) },
   { id:'fan3',   text:'Win a hand worth 40 points or more',   test:e => e.kind === 'win' && e.fan >= 3 },
   { id:'ron',    text:'Win with a tile someone threw away',     test:e => e.kind === 'win' && !e.self },

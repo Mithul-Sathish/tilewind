@@ -104,7 +104,7 @@ const suitIx = t => t < 27 ? Math.floor(t / 9) : 3;
 const WEEKLY = [
   { id:'suit',  name:'One suit',          text:'Win with tiles from one suit. Winds and Dragons are allowed.', test:w => w.res.items.some(i => /Flush$/.test(i.name)),
     fit:h => { const n = [0,0,0,0]; h.forEach(t => n[suitIx(t)]++); return Math.max(n[0], n[1], n[2]) + n[3] * .8; } },
-  { id:'door',  name:'Hidden hand',       text:'Win without taking any thrown tiles.', test:w => w.res.concealed, fit:h => -shanten(countsOf(h.map(t => ({ t }))), 0) },
+  { id:'door',  name:'Hidden hand',       text:'Win without taking thrown tiles for your sets.', test:w => w.res.concealed, fit:h => -shanten(countsOf(h.map(t => ({ t }))), 0) },
   { id:'three', name:'Big hand',          text:'Win a hand worth 40 points or more.', test:w => w.res.fan >= 3, fit:h => h.filter(t => t >= 31).length * 2 - shanten(countsOf(h.map(t => ({ t }))), 0) },
   { id:'self',  name:'Own draw',          text:'Win by drawing the winning tile yourself.', test:w => w.selfDrawn, fit:h => -shanten(countsOf(h.map(t => ({ t }))), 0) },
   { id:'pungs', name:'No runs',           text:'Win with no Chows: only Pungs, Kongs and a pair.', test:w => w.res.items.some(i => /All Pungs|All Honors/.test(i.name)),

@@ -537,7 +537,7 @@ function handCard(){
   const w = seatWind(0), last = S.handNo + 1 === S.totalHands;
   const tip = S.handNo === 0 && !profile.seenSeat ? ` That's your seat wind. Three ${WIND_NAME[w]} Winds would double your points.` : '';
   if (tip){ profile.seenSeat = true; save(); }
-  const txt = `${S.handNo === 0 ? `You start as ${WIND_NAME[w]} (${WIND_HAN[w]}), the wind on your name plate.` : `Your seat wind is now ${WIND_NAME[w]} (${WIND_HAN[w]}).`}${tip}${last ? ' This is the last hand!' : ''}`;
+  const txt = `${S.handNo === 0 ? `You start as ${WIND_NAME[w]} (${WIND_HAN[w]}), the wind on your name plate.` : `You're now in the ${WIND_NAME[w]} seat (${WIND_HAN[w]}): ${WIND_NAME[w]} Winds are worth extra for you.`}${tip}${last ? ' This is the last hand!' : ''}`;
   const meet = S.handNo === 0 && S.mode === 'play' && !profile.metChars;
   if (meet){ profile.metChars = true; save(); }
   el.innerHTML = `<h3>Hand ${S.handNo + 1} of ${S.totalHands}</h3><p>${txt}</p>${meet ? `<div class="meet"><b>Your opponents</b>${[1, 2, 3].map(q => `<div>${faceHTML(q, 'happy')}<span><b>${charOf(q).name}</b><small>${charOf(q).line}</small></span></div>`).join('')}</div>` : ''}`;
@@ -733,12 +733,12 @@ function callParts(kind, o, d, full){
   const me = S.players[0], costs = [], open = me.melds.every(m => m.concealed);
   if (kind === 'ron') return { take: 'take it and win the hand!', costs: [], effect: '' };
   const take = kind === 'pung' ? 'take it to make 3 of a kind.' : kind === 'kong' ? 'take it to make 4 of a kind, then draw an extra tile.' : 'take it to make a run.';
-  if (open) costs.push('the Hidden hand bonus');
+  if (open) costs.push('the ×2 bonus for using only tiles you drew');
   const c = countsOf(me.hand), pairs = c.filter(v => v >= 2).length;
-  if (!me.melds.length && pairs >= 5) costs.push('the Seven Pairs bonus');
+  if (!me.melds.length && pairs >= 5) costs.push('the chance of Seven Pairs');
   const ts = me.hand.concat(me.melds.flatMap(m => m.tiles)).map(x => x.t), su = [0,0,0]; ts.forEach(t => { if (t < 27) su[suitOf(t)]++; });
   const dom = su.indexOf(Math.max(...su)), other = su.reduce((a, v, i) => a + (i === dom ? 0 : v), 0);
-  if (d.t < 27 && suitOf(d.t) !== dom && su[dom] >= 8 && other <= 3) costs.push(`your all-${SUIT_NAME[dom]} hand`);
+  if (d.t < 27 && suitOf(d.t) !== dom && su[dom] >= 8 && other <= 3) costs.push(`your all-${SUIT_NAME[dom]} hand (a ×8 bonus)`);
   if ((kind === 'pung' || kind === 'kong') && !me.melds.some(m => m.type !== 'chow') && groupSort(me.hand).sets.filter(g => g.kind === 'chow').length >= 2 && !groupSort(me.hand).sets.some(g => g.kind === 'pung')) costs.push('the All Chows bonus');
   let effect = '', short = '';
   if (full && kind !== 'kong'){
@@ -977,7 +977,7 @@ function tutTurn(so){
   if (so.win) return { callout:{ at:'actions', text:'You drew the 6 of Bamboo, and it finishes your hand! Press <b>Win!</b>' } };
   if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyFn: () => tipSays(`Not that one! Throw away the West Wind (西) the arrow points to: tap it twice, or drag it up.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
   const n = me.hand.find(x => x.t === 30);
-  return { only: n.id, onlyFn: () => tipSays(`Not that one! Throw away the North Wind (北) the arrow points to.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Your three Red Dragons are a Pung, so they sit face up. After taking a tile, you throw one away. Throw away the North Wind.' } };
+  return { only: n.id, onlyFn: () => tipSays(`Not that one! Throw away the North Wind (北) the arrow points to.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Three Red Dragons: that\'s a finished set! It moves to the end of your rack so everyone can see it. Now throw away the North Wind.' } };
 }
 
 /* ---------------- the end of a hand ---------------- */
@@ -1139,7 +1139,7 @@ const dblText = f => '×' + Math.pow(2, f);
 const ITEM_TEXT = [
   [/^Mahjong$/, () => 'Winning hand', 'Every win starts at 10 points'],
   [/^Self-drawn$/, () => 'Own draw', 'You drew the winning tile yourself'],
-  [/^Concealed hand$/, () => 'Hidden hand', 'You took no thrown tiles'],
+  [/^Concealed hand$/, () => 'Hidden hand', 'Your sets used only tiles you drew'],
   [/^Seven Pairs$/, () => 'Seven Pairs', 'Seven different pairs'],
   [/^All Chows$/, () => 'All Chows', 'Every set is a run'],
   [/^All Pungs$/, () => 'All Pungs', 'No runs, only Pungs and Kongs'],
@@ -1147,14 +1147,14 @@ const ITEM_TEXT = [
   [/^Seat wind pung/, n => 'Three ' + n.match(/\((\w+)\)/)[1] + ' Winds', 'Your seat wind'],
   [/^Round wind pung/, n => 'Three ' + n.match(/\((\w+)\)/)[1] + ' Winds', 'The round wind'],
   [/Kongs?$/, n => n, 'Each Kong doubles your points'],
-  [/^Own (flower|season): /, n => 'Bonus tile: ' + n.split(': ')[1], 'Its number matches your seat wind'],
+  [/^Own (flower|season): /, n => (/flower/.test(n) ? 'Flower bonus' : 'Season bonus'), n => n.split(': ')[1] + ' is a bonus tile that matches your seat'],
   [/^All Honors$/, () => 'Only Winds and Dragons', 'No number tiles at all'],
   [/^Full Flush$/, () => 'Full Flush', 'Every tile is from one suit'],
   [/^Half Flush$/, () => 'Half Flush', 'One suit, plus Winds or Dragons'],
   [/^Last tile of the wall$/, () => 'Last tile', 'You won on the very last tile'],
   [/^Win on a Kong replacement$/, () => 'Win after a Kong', 'You won with the extra tile after a Kong']
 ];
-const itemText = name => { const e = ITEM_TEXT.find(e => e[0].test(name)); return e ? { label: e[1](name), why: e[2] } : { label: name, why: '' }; };
+const itemText = name => { const e = ITEM_TEXT.find(e => e[0].test(name)); return e ? { label: e[1](name), why: typeof e[2] === 'function' ? e[2](name) : e[2] } : { label: name, why: '' }; };
 const setWhyText = label => /Dragons/.test(label) ? 'Three of the same Dragon doubles your points' : /Wind/.test(label) ? 'Your seat wind or the round wind' : /^Kong/.test(label) ? 'Each Kong doubles your points' : '';
 function typeById(id){
   for (const p of S.players) for (const x of p.hand.concat(p.melds.flatMap(m => m.tiles), p.flowers)) if (x.id === id && x.t >= 0) return x.t;
@@ -1172,7 +1172,7 @@ function resultSlip(w, parts, x){
     lead = w.selfDrawn ? `${name} drew the winning tile, so each player loses ${w.val} points.` : w.ctx.from === 0 ? `You threw away the ${winT()}, the tile ${name} needed, so you lose double: ${w.val * 2} points.` : `${thrower} threw away the tile ${name} needed, so ${thrower} loses double: ${w.val * 2} points.`;
     const fedTs = x.fedTs || S.fed.filter(f => f.by === w.pi).map(f => f.t);
     if (!x.fedTs && !w.selfDrawn && w.ctx.from === 0){ const t = typeById(w.ctx.winId); if (t != null) fedTs.push(t); }
-    fed = `<div class="fed"><span>${fedTs.length ? `${name} used ${fedTs.length > 1 ? 'these tiles' : 'this tile'} you threw away:` : `${name} used none of your tiles.`}</span>${fedTs.map(t => tileHTML(t)).join('')}</div>`;
+    fed = `<div class="fed"><span>${fedTs.length ? `${name} used ${fedTs.length > 1 ? 'these tiles' : 'this tile'} you threw away:` : `${name} didn't need any tile you threw away.`}</span>${fedTs.map(t => tileHTML(t)).join('')}</div>`;
   }
   // the hand itself, set by set, then each thing that scored, each with its reason in plain words
   const tilesOf = ids => ids.map(id => typeById(id)).filter(t => t != null).map(t => tileHTML(t)).join('');
@@ -1182,7 +1182,7 @@ function resultSlip(w, parts, x){
   const rest = win ? parts.rest.slice().sort((a, b) => (b.name === 'Mahjong') - (a.name === 'Mahjong')) : [];
   const scoring = win ? rest.filter(i => i.name === 'Mahjong').map(i => ({ fan: i.fan, html: line('Winning hand', i.fan === 1 ? '10 points' : dblText(i.fan - 1), 'Every win starts at 10 points') }))
     .concat(parts.groups.filter(g => g.fan).map(g => ({ fan: g.fan, html: line(g.label.replace(/, hidden$/, ''), dblText(g.fan), setWhyText(g.label), tilesOf(g.ids)) })))
-    .concat(rest.filter(i => i.name !== 'Mahjong').map(i => { const it = itemText(i.name); return { fan: i.fan, html: line(it.label, dblText(i.fan), it.why) }; })) : [];
+    .concat(rest.filter(i => i.name !== 'Mahjong').map(i => { const it = itemText(i.name), bt = /^Own (flower|season): /.test(i.name) ? BONUS_NAME.indexOf(i.name.split(': ')[1]) : -1; return { fan: i.fan, html: line(it.label, dblText(i.fan), it.why, bt >= 0 ? tileHTML(34 + bt) : '') }; })) : [];
   const dbl = win ? Math.min(w.res.fan, 8) - 1 : 0;
   const tot = win ? `<div class="ln tot wait"><div class="lt"><span>Hand value</span><small>${w.res.fan > 8 ? 'The most a hand can score' : dbl ? `10 points, doubled ${dbl === 1 ? 'once' : dbl + ' times'}` : 'A plain win, with no bonuses'}</small></div><b><i id="rPts">${w.val}</i> points</b></div>` : '';
   const pays = `<div class="payh">Points this hand</div><div class="pays">${S.players.map((pl, q) => `<div class="${w.pay[q] > 0 ? 'up' : w.pay[q] < 0 ? 'down' : ''}"><span>${q ? faceHTML(q, w.pi === q ? 'won' : w.pay[q] < 0 ? 'lost' : 'idle', 'xs') : `<i style="background:${SEAT[q].lac}"></i>`}${pl.name}</span><b>${w.pay[q] > 0 ? '+' : ''}${w.pay[q] || '0'}</b><small>Total ${pl.score}</small></div>`).join('')}</div>`;
@@ -1210,7 +1210,7 @@ function resultSlip(w, parts, x){
   // the outcome comes first: the title, one plain sentence, and your points in big type.
   // Left: your hand and how it scored. Right: the hand's value, everyone's points, and what you earned.
   const colA = win ? `<div class="sca">${handRow}<div class="lines">${scoring.map(l => l.html).join('')}</div></div>` : '';
-  const colB = `<div class="scb">${tot}${pays}${fed}${near}${stand}${news || tutLine ? `<div class="news">${news}${tutLine}</div>` : ''}</div>`;
+  const colB = `<div class="scb">${tutLine ? `<div class="news">${tutLine}</div>` : ''}${tot}${pays}${fed}${near}${stand}${news ? `<div class="news">${news}</div>` : ''}</div>`; // the first win's message comes first, where it can't be cut off
   const html = `<div class="slipwrap"><div class="slip paper ${mine ? 'mine' : ''}" role="dialog" aria-label="${title}">
     <div class="shead">${win && w.pi > 0 ? faceHTML(w.pi, 'won', 'seal') : `<span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span>`}<div class="sht"><h2>${title}</h2><p class="lead">${lead}</p></div><div class="bigpay ${mine ? '' : 'land'} ${my < 0 ? 'neg' : my === 0 ? 'zero' : ''}"><b id="rPay"${mine ? ' style="visibility:hidden"' : ''}>${mine ? '+' + w.pay[0] : payTxt}</b><small>your points</small></div></div>
     <div class="sbody ${colA ? '' : 'one'}">${colA}${colB}</div>

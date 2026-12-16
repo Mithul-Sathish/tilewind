@@ -93,7 +93,7 @@ function render(){
     if (me.hand.length % 3 === 1) S.waits = myWaits();
     const w = S.waits || [];
     if (V.dealing()) g = '';
-    else if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near ready">Ready! Win with</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
+    else if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near ready">1 tile from winning! You need:</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
     else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim"><b>${st + 1}</b> tiles from winning</span>`; }
   }
   swapFade($('#ghosts'), g);
@@ -184,8 +184,10 @@ function callStroke(pi, type, ms = 950){
   if (type !== 'win') snd('st-' + type, pi === 0 ? 1 : .45); // your own calls ring out; the others' are quieter
   if (pi > 0 && type !== 'win') react(pi, 'happy', 2000);
   const p = V.seatXY(pi, pi === 0 ? 5 : 6.5), el = document.createElement('div');
-  el.className = 'stroke'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.color = SEAT[pi].bright; el.style.setProperty('--ms', ms + 'ms');
-  el.innerHTML = `<b>${GLYPH[type]}</b><span>${type === 'win' ? (pi === 0 ? 'You win!' : S.players[pi].name + ' wins') : (pi === 0 ? 'You' : S.players[pi].name) + ': ' + type[0].toUpperCase() + type.slice(1) + '!'}</span>`;
+  el.className = 'stroke'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.color = SEAT[pi].bright; el.style.setProperty('--sc', SEAT[pi].bright); el.style.setProperty('--ms', ms + 'ms');
+  // the English word leads, big; the Chinese character is a small stamp beside it
+  const word = type === 'win' ? (pi === 0 ? 'You win!' : 'Mahjong!') : type[0].toUpperCase() + type.slice(1) + '!';
+  el.innerHTML = `<span class="sw">${word}<b>${GLYPH[type]}</b></span>${type === 'win' && pi === 0 ? '' : `<small>${pi === 0 ? 'You' : S.players[pi].name}${type === 'win' ? ' wins' : ''}</small>`}`;
   $('#strokes').appendChild(el); setTimeout(() => el.remove(), ms + 500);
 }
 
@@ -406,7 +408,7 @@ function renderHome(quiet, delay = 0){
   if (!quiet){ void hs.offsetWidth; hs.classList.add('home-in'); }
   // the very first Play starts the short lesson (it has a Skip button), then the guided first hand
   $('#hPlay').onclick = () => { arm(); if (!profile.tut){ firstPlay(); if (!profile.lessonDone) startLesson(true); else startGame('tut'); return; } firstPlay(); playOrResume(); };
-  $('#hHow').onclick = () => { arm(); profile.asked = true; save(); startLesson(!profile.tut); };
+  $('#hHow').onclick = () => { arm(); lessonIdx = 0; openBook('rules'); };
   $('#hFriends').onclick = () => { arm(); openFriends(); };
   if ($('#hOnline')) $('#hOnline').onclick = () => { arm(); openOnline(); };
   $('#hSet').onclick = () => openBook('settings');
@@ -520,9 +522,9 @@ function drawTab(){
   } else if (bookTab === 'rules'){
     const L = LESSONS[lessonIdx], last = lessonIdx === LESSONS.length - 1;
     const quiz = L.quiz ? `<div class="quiz"><div class="quiz-q">${L.quiz.q}</div><div class="quiz-opts">${L.quiz.opts.map((o, i) => `<button class="quiz-opt" data-q="${i}">${rowHTML(o[0])}</button>`).join('')}</div><div class="quiz-fb" id="qfb"></div></div>` : '';
-    el.innerHTML = `${lessonIdx === 0 && !S ? `<div class="tryrow"><button class="gb sm jade" id="sLesson">Play the lesson</button><button class="gb sm" id="sTut">Guided first hand</button></div>` : ''}<article class="page"><h2>${L.title}</h2>${L.body()}${quiz}</article>`;
+    el.innerHTML = `${lessonIdx === 0 && !S ? `<div class="tryrow"><button class="gb sm jade" id="sLesson">${profile.lessonDone ? 'Play the lesson again' : 'Play the lesson'}</button><button class="gb sm" id="sTut">Guided first hand</button></div>` : ''}<article class="page"><h2>${L.title}</h2>${L.body()}${quiz}</article>`;
     const nv = $('#bnav'); if (nv){ nv.hidden = false; nv.innerHTML = `<div class="booknav"><button class="gb sm" id="lPrev" ${lessonIdx === 0 ? 'disabled' : ''}>${ICON.back}Back</button><span class="pg">${lessonIdx + 1} / ${LESSONS.length}</span><button class="gb sm red" id="lNext" ${last ? 'disabled' : ''}>Next</button></div>`; }
-    const sl1 = $('#sLesson'); if (sl1) sl1.onclick = () => { closeOverlay(); arm(); startLesson(); };
+    const sl1 = $('#sLesson'); if (sl1) sl1.onclick = () => { closeOverlay(); arm(); profile.asked = true; save(); startLesson(!profile.tut); };
     const st1 = $('#sTut'); if (st1) st1.onclick = () => { closeOverlay(); arm(); startGame('tut'); };
     $('#lPrev').onclick = () => { if (lessonIdx > 0){ lessonIdx--; drawTab(); } };
     $('#lNext').onclick = () => { if (!last){ lessonIdx++; drawTab(); } };
@@ -549,7 +551,7 @@ function drawTab(){
       ${row('Sort by', seg('sortStyle', [['suit','Suit'],['sets','Sets']]))}
       ${row('One-tap throw', tog('oneTap'), 'Throw a tile away with one tap instead of two')}
       ${row('Graphics', seg('quality', [['auto','Auto'],[2,'High'],[1,'Mid'],[0,'Low']]), settings.quality === 'auto' ? 'Right now: ' + ['Low', 'Mid', 'High'][V.tier] : '')}
-      ${navigator.vibrate ? row('Vibration', tog('haptics')) : ''}`;
+      ${navigator.vibrate && matchMedia('(pointer: coarse)').matches ? row('Vibration', tog('haptics')) : ''}`;
     el.querySelectorAll('.seg').forEach(sg => sg.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v;
