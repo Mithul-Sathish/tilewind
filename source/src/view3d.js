@@ -1423,6 +1423,7 @@ const IMG = [];
 let tileT = 0, tileMat = null;
 function renderTileImages(n = 42){
   if (tileT >= 42) return true;
+  if (tier === 0 && n < 42) n = 1; // in the background on a slow machine: one picture a step, so the title screen never misses a frame for long
   const iw = 150, ih = 210;
   const sc = new T3.Scene(); sc.environment = envMap();
   const key = new T3.DirectionalLight(0xFFE8C8, 3.8); key.position.set(-3, 9, 5); key.castShadow = true;
