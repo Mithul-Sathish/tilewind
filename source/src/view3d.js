@@ -1255,7 +1255,7 @@ function fromHandToMain(h, m){
 }
 function doXfer(o){
   // the tile has gone down into the table; it comes up into the rack from below the screen's edge
-  const h = handTile(o.id), pz = o.pendingHand; o.pendingHand = null;
+  const h = handTile(o.id), pz = o.pendingHand; o.pendingHand = null; h.hideAfter = false;
   o.g.visible = false; o.shadow.visible = false; o.active = false; o.tw = null;
   h.g.visible = true; h.tgt = Object.assign({}, pz, { y: pz.y - RACK_DROP }); snap(h); h.tgt = null;
   setTarget(h, pz, { keepPos: true, path: 'line', ease: 'out', dur: .26, snd: dealPhase === 2 ? 'deal' : 'place' });
@@ -1528,6 +1528,7 @@ function sync(){
     } else { // into your rack
       const hh = handTile(o.id);
       if (o.pendingMain){ o.pendingMain = null; o.wait = 0; o.active = false; }
+      hh.hideAfter = false; // a tile laid open, then back on the rack (a new deal): it stays
       if (hh.sinking){ hh.sinking = false; hh.g.visible = false; hh.active = false; hh.tgt = null; hh.tw = null; }
       if (o.where === 'main' && o.g.visible && !o.pendingHand){
         // down into the table where it is; it comes up into the rack from below
