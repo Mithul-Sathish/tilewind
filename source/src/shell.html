@@ -512,7 +512,7 @@ table.cmp th{font-size:15px}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <filter id="brushy" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="4" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="2.4"/></filter>
 </defs></svg>
-<div id="boot"><div class="bw"><i>和</i>Tilewind</div><div class="bl"><i id="bootBar"></i></div><div id="bootMsg">Loading</div></div>
+<div id="boot"><div class="bw"><i>風</i>Tilewind</div><div class="bl"><i id="bootBar"></i></div><div id="bootMsg">Loading</div></div>
 <script>window.TWprog=function(p){var b=document.getElementById('bootBar');if(b)b.style.setProperty('--p',Math.max(4,Math.min(100,p))+'%');};TWprog(12);</script>
 <div id="stage"></div>
 <div id="veil"></div>
@@ -522,6 +522,8 @@ table.cmp th{font-size:15px}
     <div id="wallTag" class="ontable" hidden></div><button id="seatTag1" class="seattag r" hidden></button><button id="seatTag3" class="seattag l" hidden></button>
     <button class="gb sm dark" id="lookBack" hidden>{{ic:back}}My seat</button></div>
   <div id="actions"></div>
+  <div id="hpill" aria-live="off" hidden></div>
+  <div id="handcard" class="paper" role="status" hidden></div>
   <div id="strip">
     <div id="ghosts" aria-live="polite"></div>
     <div class="coach" id="coach" aria-live="polite"></div>

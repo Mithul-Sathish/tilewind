@@ -469,3 +469,214 @@ svg.ic{stroke-width:2}
    Each such frame was a noise field computed afresh on the processor; the strokes keep their shape, with clean edges */
 .lite .stroke{filter:none}
 .lite .brush svg{filter:none}
+/* ---------- readable text: the result slip, the lesson key, the claim note (sizes only) ---------- */
+@media (min-width:720px){ .slip{width:440px} }
+.slip .lead{font-size:18px;line-height:1.35;color:#3A2B1C}
+.ln{font-size:18px}
+.ln .lt small,.ln.hand small{font-size:16px;line-height:1.3;color:#4A3B28}
+.ln.tot,.ln.tot .lt span,.ln.tot b{font-size:26px}
+.payh{font:600 15px/1.2 var(--display);color:#5A4A36;margin-top:6px}
+.pays{font-size:16px}
+.pays small{font-size:14.5px}
+.news{font-size:17px}
+.fed{font-size:16.5px}
+.nearmiss{font-size:16.5px}
+.rgain{font-size:16px;white-space:nowrap}
+#lesson .key{font-size:25px;gap:6px}
+#lesson .key span{min-width:30px}
+#lesson .key small{font-size:14px;margin-top:2px}
+#lesson .lt{line-height:1.35}
+#callout p b{font-weight:700}
+table.cmp.pts{min-width:0}
+table.cmp.pts td:last-child,table.cmp.pts th:last-child{white-space:nowrap;text-align:right;padding-right:0;padding-left:10px}
+@media (max-width:560px){ table.cmp{min-width:0} table.cmp .row .tile{--w:20px} table.cmp td{padding-right:6px} }
+table.cmp .row{flex-wrap:nowrap}
+
+/* ================= v13: one place for every message during play =================
+   The action bar sits in the strip between your name plate and your rack (above the plate on a narrow phone).
+   While it is up, the coach line and the helper chip step aside, so nothing is printed over anything else. */
+#actions{left:0;right:0;flex-direction:row;justify-content:center;align-items:flex-end;padding:0 12px;z-index:24}
+#actions > .actout{bottom:0;flex-direction:row;justify-content:center}
+#actions .cbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 10px;pointer-events:auto;max-width:calc(100% - 128px)}
+@media (max-width:719px){#actions .cbar{max-width:100%}}
+#actions .calls{gap:8px;flex-wrap:wrap;justify-content:center}
+body.acting #coach,body.acting #strip > #ghosts{visibility:hidden}
+@media (max-width:719px){body.acting #strip > #ghosts{visibility:visible}}
+.offer{display:flex;align-items:center;gap:9px;padding:4px 12px 4px 4px;border-radius:8px;background:var(--ebony);color:#F3E8D2;box-shadow:inset 0 0 0 1px rgba(214,180,106,.3),0 6px 14px rgba(0,0,0,.35)}
+.offer .tile{--w:38px}
+.offer span{display:flex;flex-direction:column;gap:3px;text-align:left}
+.offer small{font:400 13px/1.1 var(--body);color:#D9CCAE}
+.offer b{font:600 17px/1.1 var(--display);color:#FFF3DA;white-space:nowrap}
+.call{position:relative;flex-direction:column;gap:3px;min-height:52px;min-width:104px;padding:5px 16px 6px;text-transform:none;letter-spacing:.02em;font:600 19px/1 var(--display)}
+.call .lb{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.call .pv{display:flex;gap:1px}
+.call .pv .tile{--w:17px}
+.call small{display:block;font:400 12.5px/1.15 var(--body);letter-spacing:0;opacity:.95;white-space:nowrap}
+.call kbd{display:none;position:absolute;top:3px;right:4px;font-size:10px;padding:2px 3px}
+@media (pointer:fine) and (min-width:1024px){.call kbd{display:block}}
+.call .tipb{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:#FFF3DA;color:#24180E;font:600 11px/1 var(--display);font-style:normal;padding:3px 7px 4px;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.call.rec{outline:2px solid #FFF3DA;outline-offset:2px}
+.whyline{display:none}
+/* the helper chip at the left of the strip: a number you can read, and the tiles that would win at a size you can see */
+#strip > #ghosts{pointer-events:auto;cursor:pointer}
+.near{font:500 15px/1.1 var(--body)}
+.near b{font:600 20px/1 var(--display);color:#FFE2A0;margin-right:2px}
+.near.ready{font:600 15px/1.1 var(--display);color:#FFE2A0}
+.ghost .tile{--w:30px}
+@media (max-width:719px){.ghost .tile{--w:26px}.near{font-size:13.5px}.near b{font-size:17px}}
+/* the hand pill: which hand, and how many tiles are left to draw */
+#hpill{position:absolute;top:max(14px,env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:8px;padding:6px 12px 8px;border-radius:999px;background:var(--ebony);color:#E8DCC2;font:400 14px/1 var(--body);white-space:nowrap;box-shadow:inset 0 0 0 1px rgba(214,180,106,.26);overflow:hidden}
+#hpill[hidden]{display:none}
+#hpill b{font:600 15px/1 var(--display);color:#FFF3DA}
+#hpill > i{width:4px;height:4px;border-radius:50%;background:rgba(214,180,106,.6)}
+#hpill u{position:absolute;left:10px;right:10px;bottom:3px;height:2px;border-radius:1px;background:rgba(214,180,106,.22);text-decoration:none}
+#hpill u::after{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--f) * 100%);background:var(--gilt);border-radius:1px}
+#hpill.low u::after{background:#E8A23A}
+#hpill.low > span:last-of-type b{color:#FFC46B}
+#hpill.side{left:max(70px,calc(env(safe-area-inset-left,0px) + 70px));transform:none}
+/* between hands: one short card */
+#handcard{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:33;padding:16px 26px 18px;text-align:center;min-width:min(320px,90vw);max-width:90vw;animation:slipIn .22s var(--ease)}
+#handcard[hidden]{display:none}
+#handcard h3{margin:0 0 6px;font:600 30px/1.05 var(--display);color:var(--ink2);white-space:nowrap}
+#handcard p{margin:0;font:400 17px/1.35 var(--body);color:#3A2B1C}
+/* ---------- v13 result slip: a centred card, the outcome first, two columns when there is room ---------- */
+.slipwrap{align-items:center;justify-content:center;padding:12px}
+@media (min-width:720px) and (max-width:1100px){.slipwrap{padding-top:66px}}
+.slip{width:min(720px,100%);max-height:100%;padding:18px 22px 14px}
+.shead{align-items:center;gap:14px;margin-bottom:10px}
+.shead .sht{min-width:0;flex:1}
+.slip h2{font:600 clamp(28px,3.6vw,38px)/1 var(--display);white-space:nowrap;margin:0 0 6px}
+.slip .lead{font:400 17px/1.35 var(--body);color:#3A2B1C}
+.shead .bigpay{opacity:1;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;flex:none}
+.shead .bigpay b{font:600 46px/1 var(--display);color:#1e6b3a;font-variant-numeric:tabular-nums}
+.shead .bigpay.neg b{color:#A8281E}.shead .bigpay.zero b{color:#6B5537}
+.shead .bigpay small{font:400 13px/1 var(--body);color:#6B5537;margin-top:4px}
+.sbody{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 24px;align-items:start}
+.sbody.one{grid-template-columns:minmax(0,1fr)}
+.scb .ln.tot{border:0;border-radius:8px;background:rgba(150,112,52,.1);padding:10px 12px;margin-bottom:8px}
+.scb .ln.tot .lt span,.scb .ln.tot b{font-size:24px;white-space:nowrap}
+.payh{margin-top:2px}
+.pays{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;margin:4px 0 10px}
+.pays div{display:grid;grid-template-columns:1fr auto;align-items:baseline;border-top:1px solid #E1D0AE;padding:5px 0 3px}
+.pays div span{font:400 16px/1.2 var(--body)}
+.pays div b{font:600 22px/1.1 var(--display);text-align:right}
+.pays div small{grid-column:1/-1;font-size:13px;color:#7A6346}
+.news{gap:6px}
+.news .rw{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;background:#FFF8EA;box-shadow:inset 0 0 0 1px #E1CFA9;animation:riseIn .28s var(--ease) both;animation-delay:calc(.6s + var(--i,0) * 160ms)}
+.news .rw::before{display:none}
+.news .rw i{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:5px;background:#962A22;color:#FFF3DA;font:400 16px/1 var(--brush);font-style:normal}
+.news .rw span{font:400 15.5px/1.3 var(--body);color:#2A1D12}
+.news > div:not(.rw){padding-left:0}
+.sfoot{gap:14px}
+.sbtns .tbtn{white-space:nowrap}
+.sfoot .rank{min-width:0}
+@media (max-width:719px){
+  .slipwrap{align-items:flex-end;padding:0}
+  .slip{width:100%;max-height:82%;padding:14px 16px max(12px,env(safe-area-inset-bottom,0px))}
+  .sbody{grid-template-columns:minmax(0,1fr)}
+  .scb{order:-1}
+  .slip h2{font-size:26px}
+  .shead .bigpay b{font-size:32px}
+  .slip .lead{font-size:16px}
+}
+@media (max-height:480px){
+  .slip{padding:10px 16px 8px}
+  .shead{margin-bottom:4px}.shead .seal{display:none}
+  .slip h2{font-size:24px;margin-bottom:2px}.slip .lead{font-size:14.5px}
+  .shead .bigpay b{font-size:30px}
+  .sfoot{padding-top:6px}.sfoot .rank{display:none}
+}
+/* ---------- the end of a game ---------- */
+.finalwrap{z-index:46}
+.final{width:min(560px,100%);max-height:100%;overflow:auto;padding:22px 26px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.final .eyebrow{margin:0;font:600 14px/1 var(--display);color:#962A22}
+.final h2{margin:0;font:600 clamp(30px,5vw,42px)/1.05 var(--display);color:var(--ink2)}
+.final .fsub{margin:0;font:400 17px/1.3 var(--body);color:#5A452C}
+.podium{display:grid;grid-template-columns:repeat(3,1fr);align-items:end;gap:8px;width:100%;max-width:420px;margin-top:6px}
+.pd{display:flex;flex-direction:column;align-items:center;gap:4px}
+.pd .pn{display:flex;align-items:center;gap:6px;font:600 16px/1.1 var(--display);white-space:nowrap}
+.pd .pn i,.p4 i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.pd b{font:600 20px/1 var(--display);color:#3A2B1C}
+.pd .pb{width:100%;display:grid;place-items:start center;padding-top:8px;font:600 26px/1 var(--display);color:#FFF3DA;border-radius:6px 6px 0 0;background:#8C7350}
+.pd.p1 .pb{height:96px;background:#B8893A}.pd.p2 .pb{height:70px;background:#9A9384}.pd.p3 .pb{height:52px;background:#9C6B42}
+.pd.me .pn{color:#962A22}.pd.me .pb{box-shadow:inset 0 0 0 3px #962A22}
+.p4{font:400 15px/1.3 var(--body);color:#5A452C;display:flex;align-items:center;gap:6px}
+.p4.me{color:#962A22;font-weight:700}
+.frank{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin-top:4px}
+.frank > div{flex:1}
+.frank .rname{display:flex;justify-content:space-between;gap:10px}
+.frank .rname em{font:400 14px/1 var(--body);font-style:normal;color:#1e6b3a}
+.frank small{display:block;margin-top:4px;font:400 13.5px/1 var(--body);color:#6B5537}
+.rankup{display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:8px;background:#FFF8EA;box-shadow:inset 0 0 0 2px #962A22;font:600 18px/1.1 var(--display);color:#962A22;animation:stampDown .35s var(--ease) both .4s}
+.rankup span{font:400 22px/1 var(--brush)}
+.fq{width:100%;display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font:400 15px/1.3 var(--body);color:#3A2B1C;border-top:1px solid #E1D0AE;padding-top:10px}
+.fq b{width:100%;font:600 15px/1 var(--display)}
+.fq span{display:flex;align-items:center;gap:6px}
+.fq span i{width:12px;height:12px;border-radius:3px;border:1.5px solid #8A7558}
+.fq span.done{color:#7A6346;text-decoration:line-through}
+.fq span.done i{background:#962A22;border-color:#962A22}
+.fbtns{display:flex;gap:12px;justify-content:center;margin-top:6px}
+.fbtns .tbtn{white-space:nowrap}
+@media (max-height:600px){.final{gap:6px;padding:14px 20px}.pd.p1 .pb{height:64px}.pd.p2 .pb{height:48px}.pd.p3 .pb{height:36px}.fq{display:none}}
+.news > div.more::before{display:none}
+.news > div.more{padding-left:2px}
+@media (max-width:719px){.sfoot{flex-wrap:wrap;gap:8px}.sfoot .rank{flex:1 1 100%;margin:0}.sbtns{flex:1 1 100%}.sbtns .tbtn.big{flex:1}}
+@media (max-height:480px) and (min-width:720px){.slipwrap{padding:8px 112px}}
+/* the rules book: Back and Next stay at the bottom of the book, outside the scrolling page */
+.bnav{flex:none;padding:10px 24px 16px;border-top:1px solid #E1D0AE}
+.bnav[hidden]{display:none}
+.bnav .booknav{margin:0}
+@media (max-width:420px){#hpill .tw{display:none}}
+/* ---------- v13: one button system ----------
+   Primary: red, cream type. Secondary: cream with a brown edge. Tertiary: words only. All share one shape:
+   10 px corners, a short lip underneath, sentence-case labels with no letter spacing. Disabled is plainly grey. */
+.gb,.paper .tbtn,.tbtn{border-radius:10px;letter-spacing:0;text-transform:none;font-weight:600}
+.gb,.paper .tbtn{--bc:#F6EEDC;--bl:#B8A27A;--fc:#24180E;background:var(--bc);color:var(--fc);box-shadow:inset 0 0 0 1.5px #C9B48A,0 3px 0 var(--bl),0 6px 14px rgba(0,0,0,.22)}
+.gb.red,.paper .tbtn.prime,.gb.big:not(.gold):not(.jade){--bc:#A8322A;--bl:#5E1712;--fc:#FFF3E2;box-shadow:0 3px 0 var(--bl),0 8px 18px rgba(0,0,0,.28)}
+.gb.jade{--bc:#226E55;--bl:#123F30;--fc:#F2FFF7;box-shadow:0 3px 0 var(--bl),0 6px 14px rgba(0,0,0,.22)}
+.gb.gold{--bc:#C99A3E;--bl:#7C5C1F;--fc:#24180E;box-shadow:0 3px 0 var(--bl),0 6px 14px rgba(0,0,0,.22)}
+.gb.dark{--bc:#3A2616;--bl:#20140B;--fc:#F4EAD5;box-shadow:0 3px 0 var(--bl),0 6px 14px rgba(0,0,0,.22)}
+.paper .tbtn.prime{background:var(--bc);letter-spacing:0}
+.paper .tbtn.prime:hover{background:#B43A31}
+.gb:active,.paper .tbtn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--bl)}
+.paper .tbtn{min-height:46px;padding:0 18px 2px;font:600 18px/1 var(--display)}
+.paper .tbtn.big{min-height:52px;font-size:20px;padding:0 24px 2px}
+.gb{min-height:48px}
+.gb.big{min-height:58px;border-radius:12px}
+.gb[disabled],.paper .tbtn[disabled],.paper .tbtn.prime[disabled]{--bc:#DDD2BC;--fc:#8E8069;--bl:#C3B596;background:#DDD2BC;color:#8E8069;opacity:1;filter:none;cursor:not-allowed;box-shadow:inset 0 0 0 1.5px #CBBC9C}
+.gb[disabled]:active,.paper .tbtn[disabled]:active{transform:none}
+.tbtn.ter,.gb.ter{background:none;box-shadow:none;text-decoration:underline;text-underline-offset:3px}
+/* the title's Play button is the same primary button, just bigger */
+#hPlay.gb.big{border-radius:12px;background:#A8322A;font:600 26px/1 var(--display);letter-spacing:.02em;text-transform:none;padding:0 40px 3px;min-height:62px;box-shadow:0 4px 0 #5E1712,0 14px 30px rgba(0,0,0,.5)}
+#hPlay.gb.big:active{transform:translateY(2px);box-shadow:0 1px 0 #5E1712}
+/* the take buttons: the same shape, coloured by what they do */
+.call{border-radius:10px;box-shadow:0 3px 0 var(--clip,#5A4428),0 8px 18px rgba(0,0,0,.4)}
+.call.k-win{--clip:#5E1712}.call.k-pung,.call.k-kong{--clip:#7C5C1F}.call.k-chow{--clip:#123F30}
+.call:not(.k-win):not(.k-pung):not(.k-kong):not(.k-chow){--clip:#000;box-shadow:inset 0 0 0 1.5px rgba(214,180,106,.4),0 3px 0 #000,0 8px 18px rgba(0,0,0,.4)}
+.call:active,.call.k-win:active,.call.k-pung:active,.call.k-kong:active,.call.k-chow:active{transform:translateY(2px);box-shadow:0 1px 0 var(--clip,#000)}
+.menu .mq{margin:0;font:400 17px/1.4 var(--body);color:#3A2B1C;text-align:center}
+/* the help question and other choice cards */
+.first .tbtn{align-items:flex-start;text-align:left;min-height:56px;padding:9px 14px 10px;letter-spacing:0}
+.first .tbtn b{font:600 18px/1.15 var(--display)}
+.first .tbtn small{font:400 14.5px/1.25 var(--body);opacity:.9}
+.first h2{font:600 28px/1.1 var(--display)}
+.first p{font:400 16px/1.35 var(--body)}
+/* ---------- v13 home: lighter room, the title on a dark card, three cards for what to do next ---------- */
+body.athome #veil::before{background:rgba(10,6,3,.16)}
+@media (min-aspect-ratio:3/4){
+  #screen-home .title{background:rgba(14,10,6,.78);border-radius:16px;padding:26px 34px 22px;box-shadow:inset 0 0 0 1px rgba(214,180,106,.22),0 20px 50px rgba(0,0,0,.45);margin-top:0;max-width:calc(100vw - 24px)}
+}
+.hcards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:min(620px,88vw)}
+.hc{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:11px 14px 12px;border:0;border-radius:10px;background:rgba(239,228,204,.08);box-shadow:inset 0 0 0 1px rgba(214,180,106,.3);color:#F3E8D2;text-align:left;cursor:pointer;min-height:64px}
+.hc:hover{background:rgba(239,228,204,.14)}
+.hc:active{transform:translateY(1px)}
+.hc b{font:600 17px/1.1 var(--display);color:#FFF3DA}
+.hc small{font:400 13.5px/1.25 var(--body);color:#D9CCAE}
+.hc .bar{display:block;width:100%;height:5px;border-radius:3px;background:rgba(239,228,204,.18)}
+.hc .bar i{display:block;height:100%;border-radius:3px;background:var(--gilt)}
+.hnew{position:absolute;top:-8px;right:10px;font:600 11px/1 var(--display);font-style:normal;background:#A8322A;color:#FFF3E2;padding:3px 7px 4px;border-radius:4px}
+@media (max-width:600px){.hcards{grid-template-columns:1fr;gap:8px;width:min(360px,92vw)}.hc{min-height:0;padding:9px 12px}.hc small{font-size:13px}}
+@media (max-height:520px){.hcards{gap:8px}.hc{min-height:0;padding:7px 12px 8px}.hc small{display:none}.hc .bar{height:4px}#screen-home .title{padding:14px 26px 12px;gap:10px}.today{display:none}}
+#ctl #bHint.nudge{animation:hintNudge .9s ease-in-out 3;--bc:var(--gold);--fc:#24180E}
+@keyframes hintNudge{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+@media (prefers-reduced-motion:reduce){#ctl #bHint.nudge{animation:none}}

@@ -9,7 +9,7 @@ function onlineTier(r){ const T = [['Plum', 0], ['Orchid', 1050], ['Chrysanthemu
 
 function openOnline(){
   ensureTiles();
-  if (!NET.onlineURL()){ toast('Play online', 'Online tables are not open yet.'); return; }
+  if (!NET.onlineURL()){ toast('Play online', 'Online play is not open yet.'); return; }
   const saved = NET.onlineSaved();
   if (saved){ rejoinOnline(saved); return; }
   qN = 1; qDeadline = Date.now() + ONLINE_WAIT;
@@ -18,7 +18,7 @@ function openOnline(){
     <h2>Finding players</h2>
     <p class="blead" id="qWho">${name ? `You play as <b>${name}</b>. ${tierLine(r, NET.store.games)}` : 'Connecting…'}</p>
     <div class="qseats" id="qSeats">${[0,1,2,3].map(i => `<div class="qs ${i === 0 ? 'on' : ''}"><span class="qt"></span><small>${i === 0 ? 'You' : 'Open'}</small></div>`).join('')}</div>
-    <div class="qclock"><b id="qSec">20</b><span>seconds to start. Empty seats get computer players.</span></div>
+    <div class="qclock"><b id="qSec">20</b><span>seconds until the game starts. Empty seats get computer players.</span></div>
     <div class="bfoot"><button class="tbtn" id="qCancel">Cancel</button></div>
   </div></div>`);
   const paint = () => {
@@ -37,7 +37,7 @@ function openOnline(){
     go: m => {
       clearInterval(qTick); qN = 4; paint();
       const h = root.querySelector('h2'); if (h) h.textContent = 'Table ready';
-      const c = root.querySelector('.qclock span'); if (c) c.textContent = m.n === 4 ? 'Four players. Sitting down.' : `${m.n === 1 ? 'You' : m.n + ' players'} and ${4 - m.n} computer${4 - m.n > 1 ? 's' : ''}. Sitting down.`;
+      const c = root.querySelector('.qclock span'); if (c) c.textContent = m.n === 4 ? 'Four players found. Taking your seats…' : `${m.n === 1 ? 'You' : m.n + ' players'} and ${4 - m.n} computer player${4 - m.n > 1 ? 's' : ''}. Taking your seats…`;
       root.querySelectorAll('.qs').forEach((el, i) => { if (i >= m.n) el.querySelector('small').textContent = 'Computer'; });
       snd('chance');
     },
@@ -45,14 +45,14 @@ function openOnline(){
   });
 }
 function rejoinOnline(code){
-  toast('Rejoining', 'Back to your online table.');
+  toast('Rejoining', 'Taking you back to your online table.');
   NET.sit(code, true);
 }
 /* the computer has been playing your seat because two turns ran out */
 function netAway(on){
   const el = $('#awayCard'); if (!el) return;
   if (!on){ fadeHide(el); return; }
-  el.innerHTML = `<p>The computer is playing for you.</p><button class="tbtn prime" id="awayBack">I'm back</button>`;
+  el.innerHTML = `<p>You missed two turns, so the computer is playing for you.</p><button class="tbtn prime" id="awayBack">I'm back</button>`;
   fadeShow(el);
   el.querySelector('#awayBack').onclick = () => { snd('pick'); NET.back(); fadeHide(el); };
 }
