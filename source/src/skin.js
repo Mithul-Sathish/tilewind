@@ -57,8 +57,8 @@ function placeSeatTags(){
     const off = p && (s === 1 ? p.x > innerWidth - 24 : p.x < 24);
     if (!off){ if (!el.hidden) el.hidden = true; continue; }
     el.hidden = false; const pl = S.players[s], w = (s - S.dealer + 4) % 4;
-    const key = [pl.name, pl.score, w, S.turn === s].join();
-    if (el._k !== key){ el._k = key; el.innerHTML = `<i style="background:${SEAT[s].lac}">${WIND_HAN[w]}</i><span>${pl.name}</span><b>${pl.score}</b>`; el.style.background = '#16110D'; el.style.color = '#CFAE66'; el.classList.toggle('on', S.turn === s); }
+    const key = [pl.name, pl.score, w, S.turn === s, exprOf(s)].join();
+    if (el._k !== key){ el._k = key; el.innerHTML = `${faceHTML(s, exprOf(s), 'xs')}<i style="background:${SEAT[s].lac}">${WIND_HAN[w]}</i><span>${pl.name}</span><b>${pl.score}</b>`; el.style.background = '#16110D'; el.style.color = '#CFAE66'; el.classList.toggle('on', S.turn === s); }
     el.style.top = Math.max(80, Math.min(innerHeight * .6, p.y)) + 'px';
   }
 }

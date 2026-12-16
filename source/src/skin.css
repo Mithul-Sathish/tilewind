@@ -683,3 +683,40 @@ body.athome #veil::before{background:rgba(10,6,3,.16)}
 #lesson .key{color:#24180E}
 #lesson .key.hon span{min-width:42px}
 #lesson .key.hon small{font-size:12px}
+/* ---------- v14: the three opponents ---------- */
+.pf{display:inline-block;flex:none;width:40px;height:40px;border-radius:50%;line-height:0;vertical-align:middle}
+.pf svg{width:100%;height:100%;display:block}
+.pf.xs{width:22px;height:22px;margin-right:6px;vertical-align:-6px}
+.pf.sm{width:34px;height:34px}
+.pf.pod{width:52px;height:52px}
+.pf.seal{width:54px;height:54px;box-shadow:0 0 0 3px #FFF3DA,0 0 0 4px rgba(150,112,52,.4)}
+#opps{position:absolute;left:max(14px,env(safe-area-inset-left,0px));top:calc(max(14px,env(safe-area-inset-top,0px)) + 56px);z-index:6;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#opps[hidden]{display:none}
+.opp{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;border-radius:26px;background:var(--ebony);box-shadow:inset 0 0 0 1px rgba(214,180,106,.22);color:#F3E8D2;transition:box-shadow .2s}
+.opp.on{box-shadow:inset 0 0 0 2px var(--c),0 0 0 2px rgba(255,243,218,.35)}
+.opp span{display:flex;flex-direction:column;gap:2px}
+.opp b{font:600 15px/1 var(--display);color:#FFF3DA}
+.opp small{font:400 13px/1 var(--body);color:#D9CCAE;font-variant-numeric:tabular-nums}
+.opp .pf{transition:transform .25s var(--ease)}
+.opp.pop .pf{animation:oppPop .45s var(--ease)}
+@keyframes oppPop{0%{transform:scale(1)}40%{transform:scale(1.22)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.opp.pop .pf{animation:none}}
+@media (max-width:719px){
+  #opps{top:calc(max(14px,env(safe-area-inset-top,0px)) + 52px);gap:4px}
+  .opp{flex-direction:column;gap:2px;padding:3px;border-radius:12px}
+  .opp .pf{width:32px;height:32px}
+  .opp b{display:none}.opp small{font-size:11.5px;text-align:center}
+}
+.offer .pf{margin-left:2px}
+.coach .pf.xs{width:24px;height:24px}
+.pays .pf.xs{width:18px;height:18px;margin-right:4px;vertical-align:-4px}
+.pd .pf.pod{margin-bottom:2px}
+.pd .pn{gap:0}
+.p4 .pf.xs{width:20px;height:20px;margin:0}
+.seattag .pf.xs{width:28px;height:28px;margin:0 0 3px}
+#handcard .meet{display:flex;flex-direction:column;gap:7px;margin-top:12px;padding-top:10px;border-top:1px solid #E1D0AE;text-align:left}
+#handcard .meet > b{font:600 15px/1 var(--display);color:#962A22}
+#handcard .meet > div{display:flex;align-items:center;gap:10px}
+#handcard .meet span{display:flex;flex-direction:column;gap:2px}
+#handcard .meet span b{font:600 16px/1.1 var(--display);color:var(--ink2)}
+#handcard .meet span small{font:400 14px/1.2 var(--body);color:#5A452C}
