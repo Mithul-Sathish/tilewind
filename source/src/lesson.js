@@ -201,7 +201,7 @@ async function runLesson(){
         lessonStatus('Well done! You drew one and threw one, so you still have 13 tiles.', true);
       } });
     /* 9. taking a tile someone else throws away */
-    await lessonStep({ n: 9, title: 'Taking a thrown tile', text: 'If another player throws away a tile you need, you can take it to finish a set. Buttons show up when you can. Press Pass to skip it.',
+    await lessonStep({ n: 9, seats: [3], title: 'Taking a thrown tile', text: 'If another player throws away a tile you need, you can take it to finish a set. Buttons show up when you can. Press Pass to skip it.',
       task: 'Watch the player on your left (Left).', allow: { arrange: true },
       enter(){ this.go(); },
       async go(){
@@ -219,7 +219,7 @@ async function runLesson(){
         lessonStatus('Nice Chow! It now sits face up. You can take a Chow only from the player on your left. A Pung, a Kong or a win can come from anyone.', true);
       } });
     /* 10. winning, and what a win is worth */
-    await lessonStep({ n: 10, title: 'Winning', text: 'When one more tile would finish your hand, watch for it. If anyone throws it away, or you draw it, press Win!',
+    await lessonStep({ n: 10, seats: [1], title: 'Winning', text: 'When one more tile would finish your hand, watch for it. If anyone throws it away, or you draw it, press Win!',
       task: 'You need one more Red Dragon to win. Watch the player on your right.', allow: { arrange: true },
       enter(){
         for (const p of S.players){ p.discards = []; p.melds = []; }
