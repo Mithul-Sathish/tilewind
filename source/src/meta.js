@@ -43,6 +43,59 @@ const SEAT = [
   { name:'Across', lac:'#23745A', bright:'#5DBB97', ink:'#F1E3C6' },
   { name:'Left',   lac:'#27447F', bright:'#7C9BE0', ink:'#F1E3C6' }
 ];
+/* the three computer players: friendly characters, one per seat, so you play against someone and not a direction.
+   charOf(seat) is the one place the rest of the game reads them from (the 3D plaques too). Portraits are small
+   inline SVGs, drawn once per expression and kept: idle, think, happy (made a set), won, lost. */
+const CHARS = [
+  null,
+  { id:'bao', name:'Bao the Panda', short:'Bao', line:'Calm and careful. Never in a hurry.', fur:'#F4EFE6', dark:'#2A2622', nose:'#2A2622' },
+  { id:'kai', name:'Kai the Tiger', short:'Kai', line:'Bold. Always goes for a big hand.', fur:'#E8923A', dark:'#3A2414', nose:'#C0504A' },
+  { id:'mei', name:'Mei the Crane', short:'Mei', line:'Quick. Grabs every tile she can use.', fur:'#F7F4EE', dark:'#2A2A30', nose:'#D9A441' }
+];
+const CFACE = {}; // cache: one string per character and expression
+function charFaceSVG(seat, expr = 'idle'){
+  const k = seat + ':' + expr; if (CFACE[k]) return CFACE[k];
+  const c = CHARS[seat], bg = SEAT[seat].lac, d = c.dark, ink = '#1E1611';
+  let head = '';
+  if (c.id === 'bao') head = `<circle cx="18" cy="18" r="8" fill="${d}"/><circle cx="46" cy="18" r="8" fill="${d}"/><circle cx="32" cy="36" r="20" fill="${c.fur}"/>`
+    + `<ellipse cx="24" cy="34" rx="6" ry="7.5" fill="${d}" transform="rotate(-20 24 34)"/><ellipse cx="40" cy="34" rx="6" ry="7.5" fill="${d}" transform="rotate(20 40 34)"/>`;
+  else if (c.id === 'kai') head = `<path d="M14 22 L18 9 L27 17Z M50 22 L46 9 L37 17Z" fill="${c.fur}" stroke="${d}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="32" cy="35" r="20" fill="${c.fur}"/>`
+    + `<path d="M32 15 v7 M25 17 l2 6 M39 17 l-2 6 M12.5 33 h6 M13.5 40 h5 M51.5 33 h-6 M50.5 40 h-5" stroke="${d}" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="32" cy="44" rx="11" ry="8" fill="#FFF6EA"/>`;
+  else head = `<path d="M41 47 Q48 58 44 64 L28 64 Q30 54 26 48Z" fill="${c.fur}"/><path d="M33 52 Q36 58 34 64" stroke="${d}" stroke-width="4" fill="none"/><circle cx="31" cy="33" r="17" fill="${c.fur}"/>`
+    + `<ellipse cx="31" cy="17.5" rx="7" ry="4.5" fill="#C8372D"/><path d="M41 33 L60 37 L41 40Z" fill="${c.nose}" stroke="#9C7426" stroke-width="1" stroke-linejoin="round"/>`;
+  // eyes and mouth by expression; the crane's face sits a little left, its beak does the talking
+  const ex = c.id === 'mei' ? [-6, 4] : [-8, 8], ey = c.id === 'mei' ? 31 : 34, cx = c.id === 'mei' ? 31 : 32, eyeC = c.id === 'bao' ? '#FFF6EA' : ink;
+  const eye = (dx, kind) => { const x = cx + dx;
+    if (kind === 'shut') return `<path d="M${x - 3} ${ey + 1} q3 -4 6 0" stroke="${eyeC}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+    if (kind === 'down') return `<path d="M${x - 3} ${ey} q3 3 6 0" stroke="${eyeC}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+    if (kind === 'up') return `<circle cx="${x + 1}" cy="${ey - 1.5}" r="2.6" fill="${eyeC}"/>`;
+    return `<circle cx="${x}" cy="${ey}" r="2.8" fill="${eyeC}"/><circle cx="${x + 1}" cy="${ey - 1}" r=".9" fill="${c.id === 'bao' ? ink : '#fff'}"/>`; };
+  const ek = { idle:'dot', think:'up', happy:'shut', won:'shut', lost:'down' }[expr] || 'dot';
+  const my = c.id === 'mei' ? 44 : c.id === 'kai' ? 47 : 46;
+  const nose = c.id === 'mei' ? '' : `<ellipse cx="32" cy="${my - 5}" rx="3.2" ry="2.3" fill="${c.nose}"/>`;
+  const mouth = c.id === 'mei' ? (expr === 'lost' ? `<path d="M41 39 q4 1 8 0" stroke="#9C7426" stroke-width="1.2" fill="none"/>` : expr === 'happy' || expr === 'won' ? `<path d="M41 39 L58 44 L41 42Z" fill="#B8862F"/>` : '')
+    : expr === 'happy' || expr === 'won' ? `<path d="M27 ${my - 1} q5 6 10 0Z" fill="#7A2A22"/>`
+    : expr === 'lost' ? `<path d="M28 ${my + 1} q4 -3 8 0" stroke="${ink}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`
+    : expr === 'think' ? `<path d="M29 ${my} h6" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>`
+    : `<path d="M28 ${my - 1} q4 3 8 0" stroke="${ink}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`;
+  const extra = expr === 'won' ? `<path d="M54 10 l1.6 3.6 3.9.4-2.9 2.6.8 3.8-3.4-2-3.4 2 .8-3.8-2.9-2.6 3.9-.4z" fill="#FFD866"/><path d="M9 46 l1 2.2 2.4.3-1.8 1.6.5 2.4-2.1-1.2-2.1 1.2.5-2.4-1.8-1.6 2.4-.3z" fill="#FFD866"/>`
+    : expr === 'think' ? `<circle cx="51" cy="14" r="2" fill="#FFF3DA"/><circle cx="56" cy="10" r="2.6" fill="#FFF3DA"/>`
+    : expr === 'lost' ? `<path d="M48 22 q2 4 0 6 q-2 -2 0 -6z" fill="#9FD3F0"/>` : '';
+  return CFACE[k] = `<svg class="face f-${expr}" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="${bg}"/>${head}${eye(ex[0], ek)}${eye(ex[1], ek)}${nose}${mouth}${extra}</svg>`;
+}
+/* your own badge: the red seal with 你 ("you") */
+const YOU_SVG = `<svg class="face" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#A8281E"/><text x="32" y="43" font-size="30" text-anchor="middle" fill="#FFF3DA" font-family="TWbrush,serif">你</text></svg>`;
+function charOf(seat){
+  if (!seat) return { name:'You', short:'You', color:SEAT[0].lac, line:'', svg: () => YOU_SVG };
+  const c = CHARS[seat]; return { name:c.name, short:c.short, color:SEAT[seat].lac, line:c.line, svg: (expr = 'idle') => charFaceSVG(seat, expr) };
+}
+/* a portrait for a seat in the 2D layer; at a table with friends a real person gets their colour and initial instead */
+function faceHTML(seat, expr = 'idle', cls = ''){
+  const real = S && S.mode === 'net' && seat > 0 && S.players[seat] && !CHARS.some(c => c && c.short === S.players[seat].name);
+  const svg = real ? `<svg class="face" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="${SEAT[seat].lac}"/><text x="32" y="42" font-size="28" text-anchor="middle" fill="#FFF3DA" font-family="TWdisplay,serif">${(S.players[seat].name || '?')[0].toUpperCase()}</text></svg>` : charOf(seat).svg(expr);
+  return `<span class="pf ${cls}">${svg}</span>`;
+}
+window.TW_chars = { charOf, CHARS };
 const STYLES = [
   { id:'quick',   name:'Easy',     line:'Takes lots of tiles and throws carelessly' },
   { id:'careful', name:'Careful',  line:'Keeps back the tiles you need' },

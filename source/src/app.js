@@ -75,7 +75,7 @@ function render(){
     // the old row fades where it stood; the new buttons rise in one after another, 30 ms apart
     [...box.children].forEach(c => { if (c.classList.contains('leaving')) return; c.classList.add('actout'); leave(c, 150); });
     const kb = a => a.key && a.key.length === 1 && a.key !== ' ' ? `<kbd>${a.key.toUpperCase()}</kbd>` : a.key === ' ' ? '<kbd>Space</kbd>' : '';
-    if (acts.length) box.insertAdjacentHTML('beforeend', `<div class="cbar">${head ? `<div class="offer">${tileHTML(head.t)}<span><small>${head.text}</small><b>${head.name}</b></span></div>` : ''}<div class="calls">${acts.map((a, i) =>
+    if (acts.length) box.insertAdjacentHTML('beforeend', `<div class="cbar">${head ? `<div class="offer">${head.seat ? faceHTML(head.seat, 'idle', 'sm') : ''}${tileHTML(head.t)}<span><small>${head.text}</small><b>${head.name}</b></span></div>` : ''}<div class="calls">${acts.map((a, i) =>
       `<button class="call k-${a.kind} ${showRec && a.rec ? 'rec' : ''}" data-act="${i}" style="--i:${i}"><span class="lb">${a.label}${a.tiles ? `<span class="pv">${a.tiles.map(t => tileHTML(t)).join('')}</span>` : ''}</span>${(a.sub || []).map(x => `<small>${x}</small>`).join('')}${kb(a)}${showRec && a.rec ? '<i class="tipb">Tip</i>' : ''}</button>`).join('')}</div></div>`);
   }
   document.body.classList.toggle('acting', acts.length > 0);
@@ -86,7 +86,7 @@ function render(){
   if (S.say && S.say.alive && !S.say.alive()){ S.say = null; setTimeout(sayNext, 0); } // a message about a tile goes as soon as the tile does
   let msg = acts.length ? '' : S.say && S.say.until > Date.now() ? S.say.text : (ui.coach || '');
   // while the others play, name what was just thrown so the table is easy to follow
-  if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `<i class="dot" style="background:${SEAT[S.lastDiscard.from].bright}"></i>${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
+  if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `${faceHTML(S.lastDiscard.from, 'idle', 'xs')}${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
   swapFade($('#coach'), msg || '');
   let g = '';
   if (S.turn !== -1 && S.mode !== 'lesson'){
@@ -99,7 +99,7 @@ function render(){
   swapFade($('#ghosts'), g);
   $('#bSort').hidden = !manualRack();
   $('#bReact').hidden = S.mode !== 'net';
-  renderRecent(); placeTags(); handPill();
+  renderRecent(); placeTags(); handPill(); renderOpps();
   const tense = S.turn !== -1 && (S.wasReady || S.wall.length < 16) ? 1 : 0;
   if (tense !== tenseNow){ tenseNow = tense; setTension(tense); }
   V.sync();
@@ -132,6 +132,31 @@ function handPill(){
   // the plate of the player across sits at the top middle on some screens: then the pill moves beside the menu button
   const q = V.plaqueXY(2); el.classList.toggle('side', innerWidth < 560 || (!!q && q.y < 62));
 }
+/* the opponents' corner cards: portrait, name and points. The face reacts to what happens: thinking on their turn,
+   happy when they make a set, a big grin when they win, a wobble when they lose. Redrawn only when something changes. */
+function react(seat, expr, ms = 2000){
+  if (!S || autotest) return;
+  (S.react = S.react || {})[seat] = { expr, until: ms === Infinity ? Infinity : Date.now() + ms };
+  render(); if (ms !== Infinity) setTimeout(() => S && render(), ms + 30);
+}
+function exprOf(seat){
+  const r = S.react && S.react[seat];
+  if (r && r.until > Date.now()) return r.expr;
+  return S.turn === seat ? 'think' : 'idle';
+}
+function renderOpps(){
+  const el = $('#opps'); if (!el) return;
+  const on = S && S.mode !== 'lesson' && S.players;
+  if (!on){ if (!el.hidden) fadeHide(el); el._k = ''; return; }
+  const cards = [1, 2, 3].map(s => ({ s, e: exprOf(s), n: S.players[s].name, sc: S.players[s].score }));
+  const k = JSON.stringify(cards);
+  if (el._k !== k){
+    const old = el._e || {};
+    el._k = k; el._e = Object.fromEntries(cards.map(c => [c.s, c.e]));
+    el.innerHTML = cards.map(c => `<div class="opp ${old[c.s] && old[c.s] !== c.e && c.e !== 'idle' && c.e !== 'think' ? 'pop' : ''} ${S.turn === c.s ? 'on' : ''}" data-seat="${c.s}" style="--c:${SEAT[c.s].lac}">${faceHTML(c.s, c.e)}<span><b>${c.n}</b><small>${c.sc}</small></span></div>`).join('');
+  }
+  fadeShow(el);
+}
 function placeCallout(){
   const el = $('#callout'), c = S && S.callout;
   if (!c){ fadeHide(el); el._k = ''; return; }
@@ -155,6 +180,7 @@ function callStroke(pi, type, ms = 950){
   if (autotest || !S) return;
   if (S.mode === 'net') NET.fx('stroke', { pi, type, ms });
   if (type !== 'win') snd('st-' + type, pi === 0 ? 1 : .45); // your own calls ring out; the others' are quieter
+  if (pi > 0 && type !== 'win') react(pi, 'happy', 2000);
   const p = V.seatXY(pi, pi === 0 ? 5 : 6.5), el = document.createElement('div');
   el.className = 'stroke'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.color = SEAT[pi].bright; el.style.setProperty('--ms', ms + 'ms');
   el.innerHTML = `<b>${GLYPH[type]}</b><span>${type === 'win' ? (pi === 0 ? 'You win!' : S.players[pi].name + ' wins') : (pi === 0 ? 'You' : S.players[pi].name) + ': ' + type[0].toUpperCase() + type.slice(1) + '!'}</span>`;

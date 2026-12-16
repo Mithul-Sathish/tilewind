@@ -30,7 +30,7 @@ const STAGE = { deal: 3600, land: 420 };   // how long the browsers' deal and ti
 const V = { resetTypes(){}, deal: () => new Promise(r => setTimeout(r, STAGE.deal)), whenLanded: () => new Promise(r => setTimeout(r, STAGE.land)), retype(){}, pushTo(){}, nudge(){}, sync(){} };
 const render = () => NET.push();
 const showScreen = () => {}, fpsStart = () => {}, fpsStop = () => {}, snd = () => {}, haptic = () => {}, setTension = () => {}, closeOverlay = () => {};
-const questEvent = () => [], save = () => {}, introIdea = async () => {}, recordHand = () => {}, sitting = () => [], rankInfo = () => ({}), paintWin = () => {};
+const questEvent = () => [], save = () => {}, introIdea = async () => {}, recordHand = () => {}, sitting = () => [], rankInfo = () => ({}), paintWin = () => {}, react = () => {};
 const resultSlip = () => Promise.resolve('next'), netLobbyBack = () => {}, goHome = () => {}, noteNew = () => {}, lift = () => {}, tileHTML = t => tName(t);
 const nearMissFor = () => '', nearMiss = () => '', stampWin = () => [], rareReveal = async () => {}, saveResumeNow = () => {}, lessonEvent = undefined;
 const dayKey = () => '', weeklySeed = () => 0, RKEY = 'x', load = () => null;

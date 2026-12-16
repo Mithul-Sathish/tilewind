@@ -26,7 +26,7 @@ function newMatch(opts = {}){
   S = {
     mode, diff,
     players: [0,1,2,3].map(i => ({
-      name: SEAT[i].name, style: i === 0 ? 'you' : want === 3 ? ['', 'careful', 'flush', 'quick'][i] : STYLES[diff].id,
+      name: i && mode !== 'net' && typeof charOf === 'function' ? charOf(i).short : SEAT[i].name, style: i === 0 ? 'you' : want === 3 ? ['', 'careful', 'flush', 'quick'][i] : STYLES[diff].id,
       isHuman: i === 0 && !autotest, score: 1000, hand: [], melds: [], discards: [], flowers: [], drawnId: null
     })),
     dealer: 0, handNo: 0, totalHands: mode === 'play' ? settings.length : 1, wall: [], turn: 0,
@@ -81,7 +81,7 @@ function setupHand(){
   }
   S.roundWind = Math.floor(S.handNo / 4) % 4;
   S.lastDiscard = null; S.turn = S.dealer; S.ui = {}; S.selected = null; S.hintId = null;
-  S.fed = []; S.wasReady = false; S.say = null; S.sayQ = []; S.callout = null; S.warned = null; S.tutStep = 0; S.everReady = false; S.introShown = false;
+  S.fed = []; S.wasReady = false; S.say = null; S.sayQ = []; S.react = {}; S.callout = null; S.warned = null; S.tutStep = 0; S.everReady = false; S.introShown = false;
   S.recent = []; S.newest = null; S.claimWin = null; S.order = sortedIds(S.players[0].hand); S.fresh = [];
 }
 
@@ -104,7 +104,7 @@ function peekResume(){ const r = load(RKEY); return r && r.v === 2 && r.handNo <
 function restore(r){
   newMatch({ mode:'play' });
   Object.assign(S, { dealer:r.dealer, handNo:r.handNo, totalHands:r.totalHands, diff:r.diff, matchXp:r.matchXp || 0, started: Date.now() - (r.elapsed || 0) });
-  r.players.forEach((q, i) => Object.assign(S.players[i], q, { isHuman: i === 0 }));
+  r.players.forEach((q, i) => Object.assign(S.players[i], q, { isHuman: i === 0 }, i ? { name: charOf(i).short } : {})); // older saves said Left, Right, Across
   if (!r.next){
     Object.assign(S, { wall:r.wall, roundWind:r.roundWind, slot:new Map(r.slot), rs:r.rs, fed:r.fed || [], lastDiscard:null, wasReady:false, slotKey:(S.slotKey || 0) + 1, reveal:null, groups:null, revealN:0, tutStep:0, order: r.order || null, recent: r.recent || [] });
     // a discard still lying in front of its thrower was not yet resolved: the loop replays from before that turn
@@ -161,8 +161,10 @@ function handCard(){
   const tip = S.handNo === 0 && !profile.seenSeat ? ` That's your seat wind. Three ${WIND_NAME[w]} Winds would double your points.` : '';
   if (tip){ profile.seenSeat = true; save(); }
   const txt = `${S.handNo === 0 ? `You start as ${WIND_NAME[w]} (${WIND_HAN[w]}), the wind on your name plate.` : `Your seat wind is now ${WIND_NAME[w]} (${WIND_HAN[w]}).`}${tip}${last ? ' This is the last hand!' : ''}`;
-  el.innerHTML = `<h3>Hand ${S.handNo + 1} of ${S.totalHands}</h3><p>${txt}</p>`;
-  fadeShow(el); clearTimeout(el._t); el._t = setTimeout(() => fadeHide(el, 220), readMs(txt) + 600);
+  const meet = S.handNo === 0 && S.mode === 'play' && !profile.metChars;
+  if (meet){ profile.metChars = true; save(); }
+  el.innerHTML = `<h3>Hand ${S.handNo + 1} of ${S.totalHands}</h3><p>${txt}</p>${meet ? `<div class="meet"><b>Your opponents</b>${[1, 2, 3].map(q => `<div>${faceHTML(q, 'happy')}<span><b>${charOf(q).name}</b><small>${charOf(q).line}</small></span></div>`).join('')}</div>` : ''}`;
+  fadeShow(el); clearTimeout(el._t); el._t = setTimeout(() => fadeHide(el, 220), readMs(txt) + 600 + (meet ? 3500 : 0));
 }
 async function playHand(st){
   let turn = st ? st.turn : S.dealer, needDraw = st ? st.needDraw : true, kongDraw = st ? st.kongDraw : false;
@@ -390,7 +392,7 @@ function humanClaim(o, d, from){
     actions.forEach(a => { if (a.kind !== 'pass'){ a.why = costLine(callParts(a.value.type, o, d, false)); a.sub = buttonSub(callParts(a.value.type, o, d, false), a.sub); } });
     msg = `${who} threw away <em>${aName(d.t)}</em>.`;
   }
-  const head = { t: d.t, text: `${who} threw away`, name: tName(d.t) };
+  const head = { t: d.t, seat: from, text: `${who} threw away`, name: tName(d.t) };
   // the first time each button appears, a note says what it does, and that Pass skips
   if (S.mode !== 'tut' && lvl !== 'expert' && settings.coach > 0) callout = firstButtons(actions);
   if (S.mode === 'tut'){
@@ -468,7 +470,7 @@ function expertWindow(from, d){
       if (!legal){ say(`You can't use the ${tName(d.t)} right now.`, 1600); return; }
       clearTimeout(timer); S.claimWin = null;
       const actions = claimActions(o, d); actions.forEach(a => { if (a.kind !== 'pass'){ a.why = costLine(callParts(a.value.type, o, d, false)); a.sub = buttonSub(callParts(a.value.type, o, d, false), a.sub); } });
-      try { const v = await askClaim({ mode:'claim', level:'standard', actions, head: { t: d.t, text: `${S.players[from].name} threw away`, name: tName(d.t) }, coach:`${S.players[from].name} threw away <em>${aName(d.t)}</em>.` }, o, d); finish(v || null); } catch(e){ if (e === ABORT) rej(ABORT); }
+      try { const v = await askClaim({ mode:'claim', level:'standard', actions, head: { t: d.t, seat: from, text: `${S.players[from].name} threw away`, name: tName(d.t) }, coach:`${S.players[from].name} threw away <em>${aName(d.t)}</em>.` }, o, d); finish(v || null); } catch(e){ if (e === ABORT) rej(ABORT); }
     } };
     render();
     timer = setTimeout(() => finish(null), pace().window);
@@ -698,6 +700,7 @@ async function finishHand(w){
   if (S.mode !== 'tut' && S.mode !== 'net'){ recordHand(w, parts); save(); }
   if (S.mode === 'net' && last){ order = S.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score); place = order.findIndex(o => o.i === 0) + 1; }
   render();
+  if (win && !autotest){ for (let q = 1; q < 4; q++) react(q, q === w.pi ? 'won' : (q === (w.ctx && w.ctx.from) && !w.selfDrawn) || (w.pi === 0 && w.selfDrawn) ? 'lost' : 'idle', Infinity); }
   if (win){ fpsStart('win'); setTimeout(() => fpsStop('win'), 5200); V.pushTo(w.pi, big ? 1 : .55); if (mine) setTimeout(() => V.thump(0, true), 120); snd(mine ? (big ? 'bigwin' : 'win') : 'otherwin'); haptic(mine ? [20, 60, 20, 60, 40] : 12); callStroke(w.pi, 'win', big ? 1500 : 1000); } else snd('drawgame'); // v10: the lamp swells once for your win
   await (win ? V.winBeat() : sleep(400)); // the table's win beat (the hand laid out in the middle) runs before the results open
   if (mine && S.rare && S.rare.length){ const rr = S.rare; S.rare = null; for (const c of rr) await rareReveal(c); }
@@ -730,12 +733,12 @@ function finalStandings(x){
     const headline = ['', 'You won the game!', '2nd place. So close!', '3rd place. Good game!', '4th place. You\'ll get them next time!'][place];
     const sub = place === 1 ? 'You finished with the most points.' : `${S.players[order[0].i].name} finished with the most points.`;
     const score = o => o.score != null ? o.score : o.p.score;
-    const pod = [1, 0, 2].map(k => { const o = order[k]; return `<div class="pd p${k + 1} ${o.i === 0 ? 'me' : ''}"><span class="pn"><i style="background:${SEAT[o.i].lac}"></i>${S.players[o.i].name}</span><b>${score(o)}</b><div class="pb">${k + 1}</div></div>`; }).join('');
+    const pod = [1, 0, 2].map(k => { const o = order[k]; return `<div class="pd p${k + 1} ${o.i === 0 ? 'me' : ''}">${faceHTML(o.i, k === 0 ? 'won' : 'happy', 'pod')}<span class="pn">${S.players[o.i].name}</span><b>${score(o)}</b><div class="pb">${k + 1}</div></div>`; }).join('');
     const o4 = order[3], qs = todaysQuests();
     const html = `<div class="overlay finalwrap"><div class="final paper" role="dialog" aria-label="Final results">
       <p class="eyebrow">Final results · ${S.totalHands} hands</p><h2>${headline}</h2><p class="fsub">${sub}</p>
       <div class="podium">${pod}</div>
-      <div class="p4 ${o4.i === 0 ? 'me' : ''}">4th place: <i style="background:${SEAT[o4.i].lac}"></i>${S.players[o4.i].name}, ${score(o4)} points</div>
+      <div class="p4 ${o4.i === 0 ? 'me' : ''}">4th place: ${faceHTML(o4.i, 'lost', 'xs')}${S.players[o4.i].name}, ${score(o4)} points</div>
       <div class="frank"><span class="rseal">${ri.seal}</span><div><div class="rname">Rank: ${ri.name}<em>+${S.matchXp} XP this game</em></div><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'You reached the top rank.'}</small></div></div>
       ${up ? `<div class="rankup"><span>${ri.seal}</span>New rank: ${ri.name}!</div>` : ''}
       <div class="fq"><b>Today's quests</b>${qs.map(q => `<span class="${profile.quests.done[q.id] ? 'done' : ''}"><i></i>${q.text}</span>`).join('')}</div>
@@ -803,7 +806,7 @@ function resultSlip(w, parts, x){
     .concat(rest.filter(i => i.name !== 'Mahjong').map(i => { const it = itemText(i.name); return { fan: i.fan, html: line(it.label, dblText(i.fan), it.why) }; })) : [];
   const dbl = win ? Math.min(w.res.fan, 8) - 1 : 0;
   const tot = win ? `<div class="ln tot wait"><div class="lt"><span>Hand value</span><small>${w.res.fan > 8 ? 'The most a hand can score' : dbl ? `10 points, doubled ${dbl === 1 ? 'once' : dbl + ' times'}` : 'A plain win, with no bonuses'}</small></div><b><i id="rPts">${w.val}</i> points</b></div>` : '';
-  const pays = `<div class="payh">Points this hand</div><div class="pays">${S.players.map((pl, q) => `<div class="${w.pay[q] > 0 ? 'up' : w.pay[q] < 0 ? 'down' : ''}"><span><i style="background:${SEAT[q].lac}"></i>${pl.name}</span><b>${w.pay[q] > 0 ? '+' : ''}${w.pay[q] || '0'}</b><small>Total ${pl.score}</small></div>`).join('')}</div>`;
+  const pays = `<div class="payh">Points this hand</div><div class="pays">${S.players.map((pl, q) => `<div class="${w.pay[q] > 0 ? 'up' : w.pay[q] < 0 ? 'down' : ''}"><span>${q ? faceHTML(q, w.pi === q ? 'won' : w.pay[q] < 0 ? 'lost' : 'idle', 'xs') : `<i style="background:${SEAT[q].lac}"></i>`}${pl.name}</span><b>${w.pay[q] > 0 ? '+' : ''}${w.pay[q] || '0'}</b><small>Total ${pl.score}</small></div>`).join('')}</div>`;
   const ri = rankInfo();
   const rank = net ? '' : `<div class="rank"><span class="rseal">${ri.seal}</span><div><div class="rname">Rank: ${ri.name}<small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'Top rank'}</small></div><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div></div><span class="rgain">+${w.gain} XP</span></div>`;
   let stand = '';
@@ -830,7 +833,7 @@ function resultSlip(w, parts, x){
   const colA = win ? `<div class="sca">${handRow}<div class="lines">${scoring.map(l => l.html).join('')}</div></div>` : '';
   const colB = `<div class="scb">${tot}${pays}${fed}${near}${stand}${news || tutLine ? `<div class="news">${news}${tutLine}</div>` : ''}</div>`;
   const html = `<div class="slipwrap"><div class="slip paper ${mine ? 'mine' : ''}" role="dialog" aria-label="${title}">
-    <div class="shead"><span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span><div class="sht"><h2>${title}</h2><p class="lead">${lead}</p></div><div class="bigpay ${mine ? '' : 'land'} ${my < 0 ? 'neg' : my === 0 ? 'zero' : ''}"><b id="rPay"${mine ? ' style="visibility:hidden"' : ''}>${mine ? '+' + w.pay[0] : payTxt}</b><small>your points</small></div></div>
+    <div class="shead">${win && w.pi > 0 ? faceHTML(w.pi, 'won', 'seal') : `<span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span>`}<div class="sht"><h2>${title}</h2><p class="lead">${lead}</p></div><div class="bigpay ${mine ? '' : 'land'} ${my < 0 ? 'neg' : my === 0 ? 'zero' : ''}"><b id="rPay"${mine ? ' style="visibility:hidden"' : ''}>${mine ? '+' + w.pay[0] : payTxt}</b><small>your points</small></div></div>
     <div class="sbody ${colA ? '' : 'one'}">${colA}${colB}</div>
     <div class="sfoot">${onl && x.last ? '<div class="nrated" id="nRated" hidden></div>' : ''}${rank}<div class="sbtns">${btns}</div></div></div></div>`;
   return new Promise((res, rej) => {
