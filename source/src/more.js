@@ -159,7 +159,7 @@ function rareReveal(c){
   return new Promise(res => {
     const el = document.createElement('div'); el.className = 'rare';
     el.innerHTML = `<div class="rin"><span class="rstamp">印</span><h2>${c.name}</h2>${rowHTML(c.ex)}<p>${worthText(c)}. ${c.hint}</p><small>Your first one! Stamped ${niceDate(dayKey())}.</small></div>`;
-    document.body.appendChild(el); snd('kong'); haptic([20, 80, 30]);
+    document.body.appendChild(el); snd('stamp'); haptic([20, 80, 30]);
     let done = false; const end = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); res(); }, 260); };
     el.onclick = end; setTimeout(end, settings.pace === 'fast' ? 1500 : 2600);
   });

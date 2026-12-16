@@ -207,6 +207,7 @@ async function runLesson(){
         const o = { ron: false, pung: false, kong: false, chows: [12] }; // the lesson table has no wall, so the run is offered by hand: 4, 5, 6 of Dots
         while (true){
           lessonStatus('Left threw away the 6 of Dots. You have the 4 and 5 of Dots, so press Chow to take it.');
+          snd('offer');
           const act = await waitHuman({ mode: 'claim', level: 'guided', actions: claimActions(o, d).map(a => Object.assign(a, { sub: a.kind === 'chow' ? ['Makes 4-5-6 of Dots'] : a.sub })), head: { t: 14, text: 'Left threw away', name: tName(14) }, coach: '' });
           if (act && act.type === 'chow'){ makeMeld(0, { type: 'chow', start: act.start }, d); S.players[3].discards.pop(); S.lastDiscard = null; S.newest = null; snd('chow'); callStroke(0, 'chow'); render(); break; }
           lessonStatus('This time, take it: press Chow.'); await pause(1200); if (!alive()) return;
@@ -229,6 +230,7 @@ async function runLesson(){
         const o = { ron: true, pung: false, kong: false, chows: [] };
         while (true){
           lessonStatus('Right threw away a Red Dragon. That\'s the tile you need! Press Win!');
+          snd('offer');
           const act = await waitHuman({ mode: 'claim', level: 'guided', actions: claimActions(o, d), head: { t: 31, text: 'Right threw away', name: tName(31) }, coach: '' });
           if (act && act.type === 'ron'){ S.players[1].discards.pop(); me.hand.push(d); S.order = sortTiles(me.hand.slice()).map(x => x.id); S.lastDiscard = null; S.newest = null; callStroke(0, 'win'); snd('win'); render(); break; }
           lessonStatus('Don\'t pass this time: that tile wins the game!'); await pause(1200); if (!alive()) return;

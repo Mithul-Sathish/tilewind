@@ -292,7 +292,7 @@ function humanTurn(so){
   for (const t of so.kongs) actions.push({ label:'Kong', kind:'kong', key:'k', tiles:[t,t,t,t], value:{ type:'kong', t }, sub:['Or throw a tile to skip'] });
   const ui = { mode:'discard', actions, coach: coachForTurn(so), moment: so.win && callLevel() === 'guided' };
   if (S.mode !== 'tut' && callLevel() !== 'expert' && settings.coach > 0) ui.callout = firstButtons(actions, true);
-  if (so.win && callLevel() !== 'expert') snd('chance');
+  if (so.win && callLevel() !== 'expert') snd('canwin'); else snd('turn');
   if (S.mode === 'tut') Object.assign(ui, tutTurn(so));
   return waitHuman(ui);
 }
@@ -361,7 +361,7 @@ function humanClaim(o, d, from){
     callout = { at:'actions', text:`${who} threw away a Red Dragon, and you have two! Press <b>Pung</b> to take it and make 3 of a kind.` };
     if (!actions.length) return Promise.resolve(null);
   }
-  if (lvl !== 'expert') snd('chance');
+  if (lvl !== 'expert') snd('offer');
   haptic(6);
   return askClaim({ mode:'claim', level:lvl, actions, coach: msg, head, rec, moment: lvl === 'guided', callout }, o, d);
 }
@@ -472,8 +472,9 @@ function myWaits(){
 }
 function readyCheck(){
   const ready = myWaits().length > 0;
+  const first = ready && !S.everReady; // the shimmer plays the first time in a hand you get 1 tile from winning
   if (ready) S.everReady = true;
-  if (ready && !S.wasReady){ snd('ready'); lift(); haptic(8); if (!autotest){ questEvent({ kind:'ready' }); save(); } }
+  if (ready && !S.wasReady){ snd(first ? 'shimmer' : 'ready'); if (first) lift(); haptic(8); if (!autotest){ questEvent({ kind:'ready' }); save(); } }
   S.wasReady = ready;
 }
 /* the one clear mistake the middle coach level speaks up about */
@@ -640,7 +641,7 @@ async function finishHand(w){
   if (S.mode !== 'tut' && S.mode !== 'net'){ recordHand(w, parts); save(); }
   if (S.mode === 'net' && last){ order = S.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score); place = order.findIndex(o => o.i === 0) + 1; }
   render();
-  if (win){ fpsStart('win'); setTimeout(() => fpsStop('win'), 5200); V.pushTo(w.pi, big ? 1 : .55); if (mine) setTimeout(() => V.thump(0, true), 120); snd(mine ? (big ? 'bigwin' : 'win') : 'lose'); haptic(mine ? [20, 60, 20, 60, 40] : 12); callStroke(w.pi, 'win', big ? 1500 : 1000); } // v10: the lamp swells once for your win
+  if (win){ fpsStart('win'); setTimeout(() => fpsStop('win'), 5200); V.pushTo(w.pi, big ? 1 : .55); if (mine) setTimeout(() => V.thump(0, true), 120); snd(mine ? (big ? 'bigwin' : 'win') : 'otherwin'); haptic(mine ? [20, 60, 20, 60, 40] : 12); callStroke(w.pi, 'win', big ? 1500 : 1000); } else snd('drawgame'); // v10: the lamp swells once for your win
   await sleep(win ? 520 : 400);
   if (mine && S.rare && S.rare.length){ const rr = S.rare; S.rare = null; for (const c of rr) await rareReveal(c); }
   const x = { last, big, place, order, dailyLine };
@@ -686,7 +687,8 @@ function finalStandings(x){
       <div class="fbtns"><button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">Play again</button></div>
     </div></div>`;
     const root = setOverlay(html);
-    snd(place === 1 ? 'bigwin' : 'place'); if (place === 1) paintWin(1400);
+    snd(place === 1 ? 'final1' : 'final'); if (place === 1) paintWin(1400);
+    if (up) setTimeout(() => { if (my === token) snd('stamp'); }, 420); // in time with the rank stamp coming down
     root.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { snd('pick'); const v = b.dataset.r; leave(root, 200); if (my !== token) rej(ABORT); else res(v); });
     setTimeout(() => { const b = root.querySelector('.prime'); if (b) b.focus({ preventScroll: true }); }, 0);
   });
@@ -780,6 +782,8 @@ function resultSlip(w, parts, x){
     const my = token, root = setOverlay(html);
     const slip = root.querySelector('.slip');
     if (onl && x.last && S.rated){ const el = slip.querySelector('#nRated'); if (el) paintRated(el, S.rated); }
+    // each reward card makes a small sound as it pops in (a new rank gets the stamp), in time with its CSS delay
+    slip.querySelectorAll('.news .rw').forEach((c, k) => setTimeout(() => { if (my === token && c.isConnected) snd(/rank/i.test(c.textContent) ? 'stamp' : 'pop'); }, (reducedUI() ? 0 : 600) + k * 160));
     let alive = true, done = !win;
     const finish = () => {
       if (done) return; done = true;
