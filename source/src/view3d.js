@@ -662,6 +662,8 @@ function slotStack(k, dealer, handNo){
 /* ---------- hand layout (rack) ---------- */
 const HAND_GAP = .62, HSTEP = 1.04, LEAN = 13 * DEG;
 let handLayout = { rows: 1, width: 15.6 };
+/* your sets stand on the rack to the right of your hand, a little smaller and apart, face to you: rackSetW is the room they take */
+let rackSetW = 0; const RS_SC = .86, RS_STEP = HSTEP * RS_SC, RS_GAP = .85, RS_SEP = .3;
 function handSlots(n, loose){
   // returns [{x, y, z, row}] for n tiles; the last `loose` tiles (a fresh draw, or tiles not yet placed) sit apart on the right
   loose = +loose || 0; const out = [], first = n - loose;
@@ -676,7 +678,7 @@ function handSlots(n, loose){
       out.push({ x: -w / 2 + k * HSTEP + (gap && i >= first ? HAND_GAP : 0), z: r ? 0 : -1.3, row: r });
     }
   }
-  for (const o of out){ o.y = (o.row === 0 && rows === 2 ? .98 : 0) + .26 + Math.cos(LEAN) * STAND + .01; }
+  for (const o of out){ o.y = (o.row === 0 && rows === 2 ? .98 : 0) + .26 + Math.cos(LEAN) * STAND + .01; if (o.row === rows - 1) o.x -= rackSetW / 2; }
   return out;
 }
 function layoutRack(){
@@ -1262,13 +1264,13 @@ function rackOrder(){
 }
 /* the lesson's frame: every tile it shows, the lesson card above them. Within a step it only ever grows, so the camera does not
    move while the player works; with tiles on your rack it also keeps room for the first throws in front of you, Left and Right */
+const LESSON_ROW = DIN + TL * DS / 2;
 function lessonFrame(want){
   const L = typeof TW_lesson === 'function' ? TW_lesson() : null, n = L && L.def ? L.def.n : 0, mine = S.players[0].hand.length > 0;
   const key = n + ':' + (mine ? 1 : 0), fresh = key !== lessonKey;
   const pts = fresh ? [] : (lessonPts || []).slice(), seen = new Set(pts.map(p => p.join())), add = (x, z, sc, y = .3) => { const hx = .62 * sc, hz = .8 * sc; for (const [dx, dz] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]){ const p = [+(x + dx).toFixed(1), +(y + .5 * sc).toFixed(1), +(z + dz).toFixed(1)], k = p.join(); if (!seen.has(k)){ seen.add(k); pts.push(p); } } };
   for (const w of want.values()) if (w.pose && (w.zone === 'lay' || w.zone === 'disc' || w.zone === 'meld' || w.zone === 'flower')) add(w.pose.x, w.pose.z, w.pose.sc, w.pose.y);
   if (mine) for (const pi of [0, 1, 3]){ const sl = discardSlot(0, 1), [x, z] = seatXZ(pi, sl.u, sl.v); add(x, z, sl.s); }
-  if (mine){ add(3.3, 7.6, MS); add(-3.2, 7.6, MS); } // where your sets will lie
   const card = document.querySelector('#lesson'), cb = card && !card.hidden ? Math.max(0, card.getBoundingClientRect().bottom) : 0;
   const top = fresh ? (cb ? cb + 34 : 0) : cb + 34 > lessonTop + 24 ? cb + 34 : lessonTop; // a card that grows by a line or so does not move the camera
   if (!pts.length) return;
@@ -1370,16 +1372,32 @@ function sync(){
         // your rack, in the order you keep it; tiles not yet placed sit apart on the right
         let ord = rackOrder();
         if (dealing && dealOrder) ord = { ids: dealOrder.filter(id => p.hand.some(x => x.id === id)), loose: 0 };
+        const sets = p.melds.filter(m => m.tiles.length);
+        rackSetW = sets.length ? RS_GAP + sets.reduce((a, m) => a + m.tiles.length * RS_STEP, 0) + RS_SEP * (sets.length - 1) : 0;
         const slots = handSlots(ord.ids.length, ord.loose);
+        let right = -1e9;
         ord.ids.forEach((id, i) => {
-          const sl = slots[i];
+          const sl = slots[i]; if (sl.row === rows - 1) right = Math.max(right, sl.x);
           want.set(id, { where: 'hand', zone: 'rack', i, pose: { x: sl.x, y: sl.y, z: sl.z, rx: UP - LEAN, ry: 0, rz: 0, sc: 1 }, wait: dealPhase === 2 ? dwait(id) : 0 });
         });
+        if (sets.length){
+          // the sets: from the right end of the hand's front row, a gap, then each set, the claimed tile where it was taken
+          let x = (right > -1e8 ? right + HSTEP / 2 : -rackSetW / 2) + RS_GAP + RS_STEP / 2 - (right > -1e8 ? 0 : RS_GAP);
+          const y = .26 + Math.cos(LEAN) * STAND * RS_SC + .01, k0 = 500;
+          sets.forEach((m, mi) => {
+            m.tiles.forEach((t, i) => {
+              const down = m.concealed && m.type === 'kong' && (i === 0 || i === 3);
+              want.set(t.id, { where: 'hand', zone: 'rackset', i: k0 + mi * 8 + i, set: true, pose: { x, y, z: .05, rx: UP - LEAN + (down ? Math.PI : 0), ry: 0, rz: 0, sc: RS_SC } });
+              x += RS_STEP;
+            });
+            x += RS_SEP;
+          });
+        }
       }
       {
         // the player's row: flowers, the hidden tiles standing (not yours: those are on your rack), then the sets face up.
         // A new set: the claimed tile leads, the rest follow and lock on
-        const fsc = .85, fst = TW * fsc * 1.04, mst = TW * MS * 1.03, side = narrow && pi % 2, rowV = side ? 11.22 : lesson && pi === 0 ? 7.6 : ROW_V; // in the lesson your sets lie just behind your throws, where the lesson's camera looks
+        const fsc = .85, fst = TW * fsc * 1.04, mst = TW * MS * 1.03, side = narrow && pi % 2, rowV = side ? 11.22 : lesson && pi === 0 ? LESSON_ROW : ROW_V; // in the lesson your sets lie beside your first throw, where the lesson's camera looks
         // the others' sets and flowers lie behind their wall, so they are tipped up toward the middle of the table to be read over it
         const tip = pi && !side ? -24 * DEG : 0, lift = Math.sin(Math.abs(tip)) * TL / 2;
         let order = [];
@@ -1387,9 +1405,9 @@ function sync(){
           for (const x of p.hand) if (!arrive.has(x.id)){ const di = S.dealt && S.dealt.get(x.id); arrive.set(x.id, di != null && (dealing || fresh) ? di : 1000 + arriveN++); }
           const rest = p.hand.filter(x => x.id !== p.drawnId).sort((a, b) => arrive.get(a.id) - arrive.get(b.id)); order = drawn ? rest.concat([drawn]) : rest;
         }
-        const fW = p.flowers.length * fst, hW = order.length * 1.02 + (drawn && pi !== 0 && !winner ? .3 : 0), mW = winner ? 0 : p.melds.reduce((a, m) => a + m.tiles.length * mst, 0) + .25 * Math.max(0, p.melds.length - 1);
+        const fW = p.flowers.length * fst, hW = order.length * 1.02 + (drawn && pi !== 0 && !winner ? .3 : 0), mW = winner || pi === 0 ? 0 : p.melds.reduce((a, m) => a + m.tiles.length * mst, 0) + .25 * Math.max(0, p.melds.length - 1);
         let u;
-        const end = lesson && pi === 0 ? 3.8 : pi === 0 && narrow ? 8.6 : 10.9;
+        const end = lesson && pi === 0 ? 4.9 : pi === 0 && narrow ? 8.6 : 10.9;
         if (pi === 0 || side){ u = -end; } // yours (and, on a phone, the side players'): flowers from the left end, sets from the right end
         else u = -(fW + (fW ? .5 : 0) + hW + (mW ? .5 : 0) + mW) / 2;
         for (const f of p.flowers){ const ps = pose(pi, u + fst / 2, rowV, LIE * fsc + lift * fsc, tip, 0, fsc, f.id); want.set(f.id, { where: 'main', zone: 'flower', snd: 'place', hide: side, wait: dealPhase === 2 ? dwait(f.id) : 0, pose: side ? ps : reach(ps, .7) }); u += fst; } // a phone shows no side flowers: they would push the frame out
@@ -1400,7 +1418,7 @@ function sync(){
         });
         u += hW + (hW && mW ? .5 : 0);
         if (pi === 0 || side) u = end - mW;
-        if (!winner) p.melds.forEach((m, mi) => { // a winner's sets are with the winning hand
+        if (!winner && pi !== 0) p.melds.forEach((m, mi) => { // a winner's sets are with the winning hand; yours are on your rack
           const mk = pi + ':' + mi, mkey = m.type + m.tiles.length, isNew = !fresh && lastMeldKey.has(pi + ':n') && lastMeldKey.get(mk) !== mkey;
           lastMeldKey.set(mk, mkey);
           const lastI = m.tiles.length - 1;
@@ -1515,7 +1533,7 @@ function sync(){
           rackMoves.push({ hh, pose: Object.assign({}, w.pose), i: w.i, prevI, wait: w.wait });
         }
       }
-      lastRackIdx.set(o.id, w.i);
+      hh.set = !!w.set; lastRackIdx.set(o.id, w.i);
       o.where = 'hand'; o.zone = 'rack';
     }
   }
@@ -1567,7 +1585,7 @@ function updateHandFx(){
   }
   tipDot.visible = false;
   for (const h of hand.values()){
-    if (!h.g.visible || !h.tgt || (drag && drag.moved && drag.id === h.id)) continue;
+    if (!h.g.visible || !h.tgt || h.set || (drag && drag.moved && drag.id === h.id)) continue; // a set on the rack is not picked, lifted or thrown
     const base = h.base || (h.base = {});
     if (!h.tgt._b){ h.tgt._b = { y: h.tgt.y, rx: h.tgt.rx }; }
     const b = h.tgt._b, pk = ui.mode === 'chowpick' && ui.need && ui.need.has(h.t), sel = S.selected === h.id || pk, hint = S.hintId === h.id, hov = (can || ui.mode === 'chowpick') && (hoverId === h.id || focusId === h.id);
@@ -1583,7 +1601,7 @@ function pick(ev){
   if (!handH || mode !== 'game') return null;
   const r = canvas.getBoundingClientRect(), nx = (ev.clientX - r.left) / r.width * 2 - 1, ny = -((ev.clientY - r.top) / r.height * 2 - 1);
   const ray = new T3.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, hcam);
-  const objs = [...hand.values()].filter(h => h.g.visible).map(h => h.body);
+  const objs = [...hand.values()].filter(h => h.g.visible && !h.set).map(h => h.body);
   const hit = ray.intersectObjects(objs, false)[0];
   if (!hit) return null;
   for (const h of hand.values()) if (h.body === hit.object) return h.id;
