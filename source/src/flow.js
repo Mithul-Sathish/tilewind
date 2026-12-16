@@ -587,7 +587,7 @@ async function finishHand(w){
   if (S.mode === 'net' && last){ order = S.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score); place = order.findIndex(o => o.i === 0) + 1; }
   render();
   if (win){ fpsStart('win'); setTimeout(() => fpsStop('win'), 5200); V.pushTo(w.pi, big ? 1 : .55); if (mine) setTimeout(() => V.thump(0, true), 120); snd(mine ? (big ? 'bigwin' : 'win') : 'lose'); haptic(mine ? [20, 60, 20, 60, 40] : 12); callStroke(w.pi, 'win', big ? 1500 : 1000); } // v10: the lamp swells once for your win
-  await sleep(win ? 520 : 400);
+  await (win ? V.winBeat() : sleep(400)); // the table's win beat (the hand laid out in the middle) runs before the results open
   if (mine && S.rare && S.rare.length){ const rr = S.rare; S.rare = null; for (const c of rr) await rareReveal(c); }
   const x = { last, big, place, order, dailyLine };
   if (S.mode === 'net'){

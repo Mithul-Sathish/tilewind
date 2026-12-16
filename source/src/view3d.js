@@ -310,7 +310,9 @@ function roomEnv(){
 }
 
 /* ---------- scenes ---------- */
-const seatLines = [];
+const seatLines = [], patches = []; let pointer = null, newRing = null, rackGlow = null, winTray = null, trayW = 0, trayD = [0, 0]; const PATCH_A = .1;
+/* a rounded rectangle, centred, for flat marks on the cloth */
+function rrect(w, h, r){ const s = new T3.Shape(), x = -w / 2, y = -h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h); s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s; }
 let spot, hspot, hemiMain, turnSpot, felt, floor, rail, rackGroup, rackBars = [], tipDot, rackLedge;
 const plaques = [], lampCol = new T3.Color(0xFFE2B8), warmCol = new T3.Color(0xFFC98A);
 let marker = null, dealerDisc = null, warm = 0, warmT = 0, turnI = 0, turnIT = 0; const turnPos = new T3.Vector3(0, 0, 9), turnPosT = new T3.Vector3(0, 0, 9);
@@ -429,10 +431,25 @@ function buildTable(){
     g.add(base, top); g.position.set(x, .83, z); g.rotation.order = 'YXZ'; g.rotation.y = (s === 2 ? 0 : s * 90) * DEG; g.visible = false; scene.add(g);
     plaques.push({ g, base, top, c, tex, mat, key: '' });
   }
-  // a thin lacquer line along the inside edge of each seat's discards, in that seat's colour, so you can tell whose grid is whose
-  for (let s2 = 0; s2 < 4; s2++){
-    const len = DCOLS * DSTEP, m = new T3.Mesh(roundedBox(len, .05, .13, 1, .02), new T3.MeshPhysicalMaterial({ color: new T3.Color(SEAT[s2].lac), roughness: .45, clearcoat: .6, clearcoatRoughness: .3 }));
-    const [x, z] = seatXZ(s2, CIN - len / 2, CIN - .08); m.position.set(x, .026, z); m.rotation.y = s2 * 90 * DEG; m.receiveShadow = true; m.visible = false; scene.add(m); seatLines.push(m);
+  // a felt patch in the seat's colour under each seat's discards; the seat to play shows brighter. Flat, unlit, no shadows
+  for (let s3 = 0; s3 < 4; s3++){
+    const m = new T3.Mesh(new T3.ShapeGeometry(rrect(DCOLS * DSTEP + 2 * PATCH_M, DOUT - DIN + 2 * PATCH_M, .4), 4), new T3.MeshBasicMaterial({ color: new T3.Color(SEAT[s3].bright), transparent: true, opacity: PATCH_A, depthWrite: false }));
+    const [x, z] = seatXZ(s3, DOFF, (DIN + DOUT) / 2); m.rotation.order = 'YXZ'; m.rotation.set(-Math.PI / 2, s3 * 90 * DEG, 0); m.position.set(x, .004, z); m.visible = false; scene.add(m); patches.push(m);
+  }
+  // a brass chevron on the cloth beside the marker, pointing at whoever is to play
+  {
+    const sh = new T3.Shape(); sh.moveTo(0, .5); sh.lineTo(.66, -.2); sh.lineTo(.4, -.2); sh.lineTo(0, .2); sh.lineTo(-.4, -.2); sh.lineTo(-.66, -.2); sh.closePath();
+    const m = new T3.Mesh(new T3.ShapeGeometry(sh), new T3.MeshBasicMaterial({ color: 0xE9C46E, transparent: true, opacity: 0, depthWrite: false, side: T3.DoubleSide }));
+    m.rotation.x = Math.PI / 2; m.position.set(0, .012, 2.45); m.scale.setScalar(1.45); pointer = new T3.Group(); pointer.add(m); pointer.visible = false; pointer.userData.m = m; scene.add(pointer);
+  }
+  // a dark glass stage under a winning hand, so it stands clear of the discards beneath it
+  winTray = new T3.Mesh(new T3.ShapeGeometry(rrect(1, 1, .08), 4), new T3.MeshBasicMaterial({ color: 0x080604, transparent: true, opacity: 0, depthWrite: false }));
+  winTray.rotation.x = -Math.PI / 2; winTray.visible = false; scene.add(winTray);
+  // a gold ring on the cloth round the newest throw
+  {
+    const sh = rrect(TW + .62, TL + .62, .26); sh.holes.push(rrect(TW + .16, TL + .16, .1));
+    newRing = new T3.Mesh(new T3.ShapeGeometry(sh, 4), new T3.MeshBasicMaterial({ color: 0xF2CF74, transparent: true, opacity: .95, depthWrite: false }));
+    newRing.rotation.order = 'YXZ'; newRing.visible = false; scene.add(newRing);
   }
   // the round marker: a bone disc in a brass ring at the centre of the table
   {
@@ -478,7 +495,7 @@ function drawPlaque(s){
   g.fillStyle = gold; g.font = "600 74px TWdisplay"; g.textAlign = 'left'; g.fillText(s === 0 ? 'You' : p.name, 170, 86, 440);
   g.font = "600 104px TWdisplay"; g.textAlign = 'right'; g.fillText(String(P.shown), 992, 88);
   if (on){ g.fillStyle = gold; g.fillRect(170, 132, 120, 5); }
-  P.tex.needsUpdate = true; P.mat.emissiveIntensity = s === 0 ? (on ? .1 : .05) : (on ? .42 : .3); // the gilt carries a little self-light so the far plaque still reads under the lamp
+  P.tex.needsUpdate = true; plaqueLight(s); // the gilt carries a little self-light so the far plaque still reads under the lamp; the seat to play glows
 }
 function drawMarker(force){
   const left = S.wall.length, key = [S.roundWind, S.handNo, S.totalHands, left, S.mode, S.turn === -1].join();
@@ -502,6 +519,15 @@ function buildRack(){
   const ledge = new T3.Mesh(roundedBox(60, .6, 9, 2, .12), M.walnut); ledge.position.set(0, -.3, 2.1); ledge.receiveShadow = true; hscene.add(ledge); rackLedge = ledge;
   { const uv = ledge.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * .1 + 1.25); uv.needsUpdate = true; } // v10: the grain no longer wraps, so no seam down the middle of the board (edited in place: no new objects)
   tipDot = new T3.Mesh(new T3.CylinderGeometry(.075, .075, .03, 20), M.brass); tipDot.visible = false; hscene.add(tipDot);
+  // on your turn the ledge in front of your tiles lights up: a warm glow laid on the wood, added light, no shadows
+  const gc = document.createElement('canvas'); gc.width = 256; gc.height = 64; const gg = gc.getContext('2d');
+  const gv = gg.createLinearGradient(0, 0, 0, 64); gv.addColorStop(0, 'rgba(255,255,255,1)'); gv.addColorStop(.45, 'rgba(255,255,255,.45)'); gv.addColorStop(1, 'rgba(255,255,255,0)');
+  gg.fillStyle = gv; gg.fillRect(0, 0, 256, 64); gg.globalCompositeOperation = 'destination-in';
+  const gh = gg.createLinearGradient(0, 0, 256, 0); gh.addColorStop(0, 'rgba(0,0,0,0)'); gh.addColorStop(.12, 'rgba(0,0,0,1)'); gh.addColorStop(.88, 'rgba(0,0,0,1)'); gh.addColorStop(1, 'rgba(0,0,0,0)');
+  gg.fillStyle = gh; gg.fillRect(0, 0, 256, 64);
+  const gt = new T3.CanvasTexture(gc); gt.colorSpace = T3.SRGBColorSpace;
+  rackGlow = new T3.Mesh(new T3.PlaneGeometry(1, 1), new T3.MeshBasicMaterial({ map: gt, color: 0xFFA640, transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false }));
+  rackGlow.rotation.x = -Math.PI / 2; rackGlow.position.set(0, .012, 1.3); rackGlow.visible = false; rackGroup.add(rackGlow);
 }
 function rackBar(len){
   const g = new T3.Group();
@@ -609,20 +635,22 @@ function pose(s, u, v, y, rx, yawExtra = 0, sc = 1, jit = 0){
 }
 const LIE = TH / 2, STAND = TL / 2, UP = 90 * DEG, DOWN = 180 * DEG;
 const SIDE_ORDER = [0, 3, 2, 1]; // walls clockwise from yours: you, left, top, right
-/* the table, laid out so every discard can be read: each seat throws into its own grid of six in the order thrown,
-   three rows deep, and the four grids interlock around the round marker. Melds lie on a band just behind the grid. */
-const DS = 1.45, DCOLS = 6, CIN = 1.45, DSTEP = TW * 1.02 * DS, DROW = TL * DS + .06;
-const DR = CIN + .05 + 3 * DROW, MS = 1.38, MV = DR + .25 + TL * MS / 2, MB0 = -(DR + .25 + TL * MS), MB1 = DR + .25;
-const WALL_V = 11.0, HAND_V = 12.4;
+/* the table, laid out so a beginner can read it. Each seat throws into its own grid of six directly in front of it, in the
+   order thrown: the first row nearest the centre, left to right as that player sees it, three rows deep, on a felt patch in the
+   seat's colour. The grids sit just off centre (DOFF) so their corners clear each other. Behind each grid the wall (drawn a
+   little small, it is only the supply), then that player's row: hidden tiles standing, sets lying face up at its right end.
+   Your own sets lie on the near edge of the cloth, to the right, beside your rack. */
+const DS = 1.55, DCOLS = 6, DSTEP = TW * 1.02 * DS, DROW = TL * DS + .06, DOFF = .9, DOUT = 10.55, DIN = DOUT - 3 * DROW;
+const WS = .86, WALL_V = 11.25, HAND_V = 12.75, ROW_V = 12.52, MS = 1, PATCH_M = .12;
 function discardSlot(i, n){
   const rows = Math.max(3, Math.ceil(n / DCOLS)), k = rows > 3 ? 3 / rows : 1; // a very long hand packs a fourth row into the same space
   const row = Math.floor(i / DCOLS), col = i % DCOLS;
-  return { u: CIN - DCOLS * DSTEP * k + (col + .5) * DSTEP * k, v: CIN + .05 + TL * DS * k / 2 + row * DROW * k, s: DS * k };
+  return { u: DOFF + (col - (DCOLS - 1) / 2) * DSTEP * k, v: DIN + TL * DS * k / 2 + row * DROW * k, s: DS * k };
 }
 let narrow = false; // a tall phone: the frame ends just past the side players' melds
 function wallPose(g, level, jit){
-  const side = SIDE_ORDER[Math.floor(g / 18)], j = g % 18, v = narrow && side % 2 ? 11.9 : WALL_V;
-  return pose(side, 8.76 - j * 1.03 + 1.1 + (WALL_V - 9.6), v, LIE + level * (TH + .004), DOWN, 0, 1, jit);
+  const side = SIDE_ORDER[Math.floor(g / 18)], j = g % 18, v = narrow && side % 2 ? 12.1 : WALL_V;
+  return pose(side, WALL_V + .26 - j * 1.03 * WS, v, (LIE + level * (TH + .004)) * WS, DOWN, 0, WS, jit);
 }
 function slotStack(k, dealer, handNo){
   const g0 = SIDE_ORDER.indexOf(dealer) * 18 + 3 + (handNo * 5) % 11;
@@ -653,6 +681,7 @@ function layoutRack(){
   for (const b of rackBars) rackGroup.remove(b);
   rackBars = [];
   const len = rows === 1 ? 16.4 : 8.9;
+  if (rackGlow) rackGlow.scale.set(len * 1.04, 1.4, 1);
   const a = rackBar(len); rackGroup.add(a); rackBars.push(a);
   if (rows === 2){ const b = rackBar(len); b.position.set(0, .98, -1.3); const riser = new T3.Mesh(roundedBox(len, .98, 1.2, 2, .06), M.rack); riser.position.set(0, .49, -1.3); riser.castShadow = riser.receiveShadow = true; rackGroup.add(riser); rackBars.push(riser); rackGroup.add(b); rackBars.push(b); }
   rackGroup.traverse(dress);
@@ -773,8 +802,76 @@ function step(o, dt){
   return true;
 }
 
+/* ---------- whose turn, the newest throw, the win: marks on the table ----------
+   The seat to play: its plaque glows (two gentle pulses when the turn arrives, then steady) and the others dim; its felt
+   patch brightens; a brass chevron by the marker turns to point at it; on your turn the ledge before your rack lights.
+   All flat, unlit and shadowless: nothing here adds a shadow caster or a lit draw, and none of it keeps the frame running. */
+const TFX = { glow: -1, point: -1, g: [0, 0, 0, 0], any: 0, anyT: 0, pulse0: -1e9, pulse: 0, ang: 0, angT: 0, pa: 0, paT: 0 };
+let swell = 0, swellT = 0;
+function setTurnFx(glow, point){
+  if (glow !== TFX.glow){ TFX.glow = glow; if (glow >= 0 && !reduced()) TFX.pulse0 = performance.now(); }
+  TFX.anyT = glow >= 0 ? 1 : 0;
+  if (point >= 0){
+    const a = point * 90 * DEG; if (TFX.point < 0 || TFX.pa < .02){ TFX.ang = a; } // appears already pointing the right way
+    TFX.angT = a + Math.round((TFX.ang - a) / (2 * Math.PI)) * 2 * Math.PI;
+  }
+  TFX.point = point; TFX.paT = point >= 0 ? 1 : 0;
+  wake(true);
+}
+function plaqueLight(s){
+  const P = plaques[s]; if (!P || !P.mat) return;
+  const g = TFX.g[s], base = s === 0 ? .05 : .3, top = s === 0 ? .3 : .8, dim = 1 - .4 * TFX.any * (1 - g);
+  P.mat.emissiveIntensity = (base + (top - base) * g + TFX.pulse * g * (s === 0 ? .22 : .35)) * dim;
+  P.mat.color.setScalar(dim);
+}
+function boardFx(dt, now){
+  let busy = false;
+  const ease = (v, t, k) => { const d = t - v; if (Math.abs(d) < .004) return t; busy = true; return v + d * Math.min(1, dt * k); };
+  const game = mode === 'game' && S && S.mode !== 'lesson';
+  // plaques and patches
+  const pt = (now - TFX.pulse0) / 1000, pulse = pt >= 0 && pt < 2.4 ? .5 - .5 * Math.cos(pt / 1.2 * 2 * Math.PI) : 0;
+  if (pulse || TFX.pulse){ busy = true; }
+  TFX.pulse = pulse; TFX.any = ease(TFX.any, TFX.anyT, 6);
+  for (let s = 0; s < 4; s++){
+    TFX.g[s] = ease(TFX.g[s], s === TFX.glow ? 1 : 0, 6); plaqueLight(s);
+    const m = patches[s]; if (m){ m.visible = game && dealPhase === 0; m.material.opacity = PATCH_A + .13 * TFX.g[s] + .05 * pulse * TFX.g[s]; }
+  }
+  // the chevron
+  if (pointer){
+    TFX.pa = ease(TFX.pa, game && dealPhase === 0 ? TFX.paT : 0, 7);
+    if (Math.abs(TFX.angT - TFX.ang) > .002){ busy = true; TFX.ang += (TFX.angT - TFX.ang) * Math.min(1, dt * (reduced() ? 30 : 9)); } else TFX.ang = TFX.angT;
+    pointer.visible = TFX.pa > .01; pointer.rotation.y = TFX.ang; pointer.userData.m.material.opacity = .92 * TFX.pa;
+    const sc = 1 + .12 * pulse; pointer.scale.set(sc, 1, sc);
+  }
+  // the ledge before your rack, and the rack's wood, warm up on your turn
+  if (rackGlow){ const a = warm * .85; rackGlow.visible = a > .01 && handH > 0; rackGlow.material.opacity = a; M.rack.emissive.setRGB(.34 * warm, .16 * warm, .04 * warm); }
+  // the stage under a winning hand
+  if (winTray){
+    const on = mode === 'game' && S && S.turn === -1 && trayW > 0 ? (window.TW_fast ? 1 : swell) : 0; winTray.visible = on > .01; winTray.material.opacity = .68 * on;
+    if (on){ const d0 = trayD[0] - TL * WIN_SC * .55 - 2.1, d1 = trayD[1] + TL * WIN_SC * .55; /* reaches back far enough to sit behind the raised far row as the camera sees it */ winTray.scale.set(trayW + 1.4, d1 - d0 + 1, 1); winTray.position.set(0, 1.16, (d0 + d1) / 2); }
+  }
+  // the ring round the newest throw, once it has come to rest
+  if (newRing){
+    const ld = game || (S && S.mode === 'lesson') ? S.lastDiscard : null, o = ld && mode === 'game' && S.turn !== -1 ? tiles[ld.id] : null;
+    const show = !!(o && o.g.visible && !flying(o.id) && o.zone === 'disc');
+    newRing.visible = show;
+    if (show){ newRing.position.set(o.pos.x, .007, o.pos.z); newRing.rotation.set(-Math.PI / 2, o.rot.y, 0, 'YXZ'); newRing.scale.setScalar(o.sc); }
+  }
+  // the lamp swells a little while a winning hand is shown
+  { const was = swell; swell = ease(swell, swellT, 2.2); if (swell !== was || (swell && !flick)){ spot.intensity = KEY_T * (1 + flick * .22 + swell * .3); if (!flick) spot.color.copy(lampCol).lerp(warmCol, swell * .45); } }
+  return busy;
+}
+/* the moment someone wins: the hand comes out face up in the middle of the cloth under a warmer lamp, and the camera
+   leans in on it. The match opens the results once this resolves (about 1.75 s; a tap ends it early). */
+let slipX = 0, slipZ = 0;
+function winBeat(){
+  if (!ok || mode !== 'game' || window.TW_fast) return Promise.resolve();
+  swellT = 1; if (!reduced() && pushT){ pushX = 0; pushZ = 2.4; } wake();
+  return pause(reduced() ? 900 : 1750).then(() => { if (!reduced() && pushT){ pushX = slipX; pushZ = 2.4 + slipZ; wake(); } });
+}
+
 /* ---------- camera ---------- */
-let playX = 9.75, pushZoom = .14, push = 0, pushV = 0, pushT = 0, pushX = 0, pushZ = 0, tableView = false;
+let playX = 9.75, playZ = 11.4, lessonZ = 0, pushZoom = .14, push = 0, pushV = 0, pushT = 0, pushX = 0, pushZ = 0, tableView = false;
 const cv = { R: 70, tilt: 20 * DEG, tx: 0, tz: 0 }, ct = { R: 70, tilt: 20 * DEG, tx: 0, tz: 0 }, cvV = { R: 0, tilt: 0, tx: 0, tz: 0 };
 function placeCam(c, R, tx, tz, ox = 0, oz = 0, tilt = cv.tilt){ c.position.set(tx + ox, R * Math.cos(tilt), tz + R * Math.sin(tilt) + oz); c.lookAt(tx, 0, tz); c.updateMatrixWorld(); }
 /* what the camera must show. A tall phone frames the discards and melds edge to edge (the side walls and the
@@ -782,10 +879,10 @@ function placeCam(c, R, tx, tz, ox = 0, oz = 0, tilt = cv.tilt){ c.position.set(
 function frameBox(aspect){ // in table view a phone zooms onto the four discard grids
   const portrait = aspect < .9;
   if (mode !== 'game') return { x: 14.7, z0: -14.7, z1: 14.7, frac: portrait ? 1.32 : .7, tilt: portrait ? 44 : aspect > 1.9 ? 60 : 58 }; // v12: low enough to see the room behind the table // a phone: the table runs off the sides, so it fills the screen behind the title
-  if (S && S.mode === 'lesson') return portrait ? { x: 7.6, z0: -13.5, z1: 10, frac: 1, tilt: 9 } : { x: 10.5, z0: -11, z1: 10, frac: .96, tilt: 16 };
+  if (S && S.mode === 'lesson') return portrait ? { x: 7.6, z0: -13.5, z1: Math.max(10, lessonZ), frac: 1, tilt: 9 } : (lessonZ ? { x: 10.5, z0: -11, z1: lessonZ, frac: .96, tilt: 16 } : { x: 8, z0: -6, z1: 6.7, frac: .96, tilt: 16 }); // close on the lesson tiles (the card covers the top), out to the near edge only once a set of yours lies there
   if (tableView) return portrait ? { x: 7.75, z0: -7.75, z1: 7.75, frac: 1, tilt: .5 } : { x: 10.2, z0: -10.2, z1: 10.2, frac: .98, tilt: .5 };
-  if (portrait) return { x: playX, z0: -15.6, z1: 11.4, frac: 1, tilt: 13 }; // v10: as wide as the played tiles reach (7.2 to 9.75), so early tiles read bigger
-  if (aspect > 2.2) return { x: 13.6, z0: -12.6, z1: 14.7, frac: 1, tilt: 47 }; // a sideways phone: lower still, so the table uses the width
+  if (portrait) return { x: playX, z0: -15.6, z1: aspect > .7 ? Math.max(playZ, 14.4) : playZ, frac: 1, tilt: 13 }; // a tablet held upright has room for your plaque above the rack // v10: as wide as the played tiles reach (7.2 to 9.75), so early tiles read bigger
+  if (aspect > 2.2) return { x: 13.6, z0: -12.1, z1: 14.3, frac: 1, tilt: 50 }; // a sideways phone: lower still, so the table uses the width
   return { x: 14.3, z0: -13.6, z1: 14.9, frac: 1, tilt: aspect > 1.9 ? 46 : 42 }; // v12: lower, so the far screens of the room show past the table // v10: lower and closer, like a photograph taken from a chair
 }
 function fitCamera(snapNow = true){
@@ -915,7 +1012,8 @@ function frame(now){
   for (const o of tiles) if (o.pendingHand) busy = true;
   if (fixtures(dt)){ busy = true; shadowDirty = 2; }
   if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ settleV += (-140 * settle - 23.7 * settleV) * dt; settle += settleV * dt; busy = true; } else { settle = 0; settleV = 0; }
-  if (flick > .004){ flick *= Math.exp(-dt * 4.5); spot.intensity = KEY_T * (1 + flick * .22); spot.color.copy(lampCol).lerp(warmCol, Math.min(1, flick * .8)); busy = true; } else if (flick){ flick = 0; spot.intensity = KEY_T; spot.color.copy(lampCol); }
+  if (flick > .004){ flick *= Math.exp(-dt * 4.5); spot.intensity = KEY_T * (1 + flick * .22 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, Math.min(1, flick * .8)); busy = true; } else if (flick){ flick = 0; spot.intensity = KEY_T * (1 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, swell * .45); }
+  if (boardFx(dt, now)) busy = true;
   const drift = mode === 'home' && !reduced() && !window.TW_fast && !document.hidden;
   { const tgt = drift ? Math.sin(now / 11000) * (W < H ? .12 : .3) : 0, d = tgt - homeYaw; if (Math.abs(d) > .0004){ homeYaw += d * Math.min(1, dt * (drift ? 3 : 2.4)); if (!drift) busy = true; } else homeYaw = tgt; }
   updateCam(); cam.position.y += settle; cam.updateMatrixWorld();
@@ -1071,7 +1169,8 @@ function rackOrder(){
    2       tiles go out in fours to each seat: two stacks go down, four tiles come up in that seat's row; yours rise into the rack
    4       your tiles slide into order
    0       play */
-let lastHandKey = null, dealPhase = 0, lastDiscardId = null, dealOrder = null;
+let lastHandKey = null, dealPhase = 0, lastDiscardId = null, lastDiscardFrom = null, winMark = null, dealOrder = null;
+const WIN_SC = 1.85, WIN_TILT = 38 * DEG; // the winning hand: nearly twice a tile in the hand row, tipped up toward you
 const rimOn = new Set();
 const RMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 const reduced = () => RMQ.matches;
@@ -1107,7 +1206,7 @@ function sync(){
   const want = new Map(); // id -> {where, zone, pose, snd, wait, dwell}
   const key = S.handNo + ':' + S.dealer + ':' + S.slotKey;
   const fresh = key !== lastHandKey;
-  if (fresh){ lastHandKey = key; pushT = 0; lastMeldKey = new Map(); arrive = new Map(); arriveN = 0; }
+  if (fresh){ lastHandKey = key; pushT = 0; lastMeldKey = new Map(); arrive = new Map(); arriveN = 0; winMark = null; swellT = 0; trayW = 0; }
   const lesson = S.mode === 'lesson', rm = reduced();
   if (dealPhase === 'wash'){
     for (const o of tiles) want.set(o.id, { where: 'main', zone: 'pile', pose: null, snd: null });
@@ -1124,19 +1223,34 @@ function sync(){
     }
   }
   const dealing = dealPhase === 2 || dealPhase === 3;
-  let xNeed = 0; const reach = (ps, pad) => { xNeed = Math.max(xNeed, Math.abs(ps.x) + pad); return ps; };
+  let xNeed = 0, zNeed = 0; const reach = (ps, pad) => { xNeed = Math.max(xNeed, Math.abs(ps.x) + pad); zNeed = Math.max(zNeed, ps.z + pad); return ps; };
+  // the winning tile and who threw it: a tile drawn by the winner, or else the last throw on the table
+  if (S.turn === -1 && S.reveal != null && S.groups && !winMark){
+    const wp = S.players[S.reveal], self = wp.drawnId != null && wp.hand.some(x => x.id === wp.drawnId);
+    winMark = { id: self ? wp.drawnId : lastDiscardId, from: self ? null : lastDiscardFrom };
+  }
   if (dealPhase !== 1 && dealPhase !== 'wash'){
     S.players.forEach((p, pi) => {
-      const winner = S.turn === -1 && S.reveal === pi;
+      const winner = S.turn === -1 && S.reveal === pi && S.groups;
       const drawn = p.hand.find(x => x.id === p.drawnId);
       const dealt = id => { const i = S.dealt && S.dealt.get(id); return i == null ? null : packetOf(i); };
       const dwait = id => { const d = dealt(id); return d && !rm ? d.p * DEAL_GAP + d.q * .012 : 0; };
-      if (winner && S.groups){
-        // the winning hand laid open in order, a tile at a time, the sets a little apart
-        const hid = S.groups.filter(g => g.hidden), stepW = pi % 2 ? 1.36 : 1.02, gap = .5;
-        const total = hid.reduce((a, g) => a + g.ids.length * stepW, 0) + gap * Math.max(0, hid.length - 1);
-        let u = -total / 2 + stepW / 2, n = 0;
-        hid.forEach((g, gi) => { const open = gi < S.revealN || pi === 0; /* your own tiles come out of the rack face up: turning over in the air shows only their dark undersides */ for (const id of g.ids){ want.set(id, { where: 'main', zone: 'reveal', snd: open ? 'place' : null, wait: rm ? 0 : open ? (S.revealFast ? 0 : n * .045 + gi * .06) : n * .025, /* laid down left to right, then opened a set at a time */ pose: Object.assign(pose(pi, u, 12.45, LIE, open ? 0 : DOWN, 0, 1, id), { ry: pi * 90 * DEG }) }); u += stepW; n++; } u += gap; });
+      if (winner){
+        trayW = 0;
+        // the winning hand, every set, laid out face up, large, in the middle of the cloth and turned to you, a tile at a time
+        const gs = S.groups.filter(g => g.ids.length), N = gs.reduce((a, g) => a + g.ids.length, 0), two = N > 9;
+        const st = TW * WIN_SC * 1.04, gap = .42, rowsOf = [[], []];
+        let acc = 0; for (const g of gs){ (two && acc >= N / 2 ? rowsOf[1] : rowsOf[0]).push(g); acc += g.ids.length; }
+        let n = 0;
+        rowsOf.forEach((rg, r) => {
+          if (!rg.length) return;
+          const width = rg.reduce((a, g) => a + g.ids.length * st, 0) + gap * (rg.length - 1);
+          const y = two ? (r ? 1.9 : 2.5) : 2.2, z = two ? (r ? 4.1 : 1.3) : 2.8; // raised over the discards, the near row lower so the far one shows
+          let u = -width / 2 + st / 2;
+          for (const g of rg){ for (const id of g.ids){ const hot = winMark && winMark.id === id; want.set(id, { where: 'main', zone: 'reveal', snd: 'place', wait: rm ? 0 : n * .04, pose: { x: u, y: y + (hot ? .3 : 0), z: z - (hot ? .15 : 0), rx: Math.min(WIN_TILT, ct.tilt * .9), ry: 0, rz: 0, sc: WIN_SC } }); /* tipped toward the camera, never past it */ u += st; n++; } u += gap; }
+          trayW = Math.max(trayW, width);
+        });
+        trayD = two ? [1.3, 4.1] : [2.8, 2.8];
       } else if (pi === 0){
         // your rack, in the order you keep it; tiles not yet placed sit apart on the right
         let ord = rackOrder();
@@ -1146,34 +1260,46 @@ function sync(){
           const sl = slots[i];
           want.set(id, { where: 'hand', zone: 'rack', i, pose: { x: sl.x, y: sl.y, z: sl.z, rx: UP - LEAN, ry: 0, rz: 0, sc: 1 }, wait: dealPhase === 2 ? dwait(id) : 0 });
         });
-      } else {
-        // the others keep their tiles in the order they came: a new tile joins the end, a thrown one leaves a gap that closes
-        for (const x of p.hand) if (!arrive.has(x.id)){ const di = S.dealt && S.dealt.get(x.id); arrive.set(x.id, di != null && (dealing || fresh) ? di : 1000 + arriveN++); }
-        const rest = p.hand.filter(x => x.id !== p.drawnId).sort((a, b) => arrive.get(a.id) - arrive.get(b.id)), order = drawn ? rest.concat([drawn]) : rest;
-        const n = order.length, step2 = winner ? (pi % 2 ? 1.36 : 1.02) : 1.02;
-        order.forEach((x, i) => {
-          const u = (i - (n - 1) / 2) * step2 + (drawn && i === n - 1 && !winner ? .3 : 0);
-          want.set(x.id, { where: 'main', zone: winner ? 'reveal' : 'hand', wait: dealPhase === 2 ? dwait(x.id) : 0, snd: null, hide: narrow && pi % 2 && !winner, pose: winner ? Object.assign(pose(pi, u, 12.45, LIE, 0, 0, 1, x.id), { ry: 0 }) : pose(pi, u, HAND_V, STAND, UP, 0, 1, x.id) });
-        });
       }
-      // sets on the band behind the discards, from the right-hand end. A new set: the claimed tile leads, the rest follow and lock on
-      let cur = MB1;
-      p.melds.forEach((m, mi) => {
-        const mk = pi + ':' + mi, mkey = m.type + m.tiles.length, isNew = !fresh && lastMeldKey.has(pi + ':n') && lastMeldKey.get(mk) !== mkey;
-        lastMeldKey.set(mk, mkey);
-        const lastI = m.tiles.length - 1;
-        m.tiles.forEach((x, i) => {
-          const w = TW * MS, down = m.concealed && m.type === 'kong' && (i === 0 || i === 3), lead = m.claimed === x.id;
-          const wt = !isNew || rm ? 0 : lead ? 0 : .07 + i * .035;
-          want.set(x.id, { where: 'main', zone: 'meld', wait: wt, snd: isNew ? (i === lastI ? (m.type === 'chow' ? 'chow' : m.type === 'kong' ? 'kong' : 'pung') : null) : 'place', pose: pi % 2 ? pose(pi, cur - w / 2, MV + (lead ? .1 : 0), LIE * MS, down ? DOWN : 0, 0, MS, x.id) : reach(pose(pi, cur - w / 2, MV + (lead ? .1 : 0), LIE * MS, down ? DOWN : 0, 0, MS, x.id), .7) });
-          cur -= w + .03;
+      {
+        // the player's row: flowers, the hidden tiles standing (not yours: those are on your rack), then the sets face up.
+        // A new set: the claimed tile leads, the rest follow and lock on
+        const fsc = .85, fst = TW * fsc * 1.04, mst = TW * MS * 1.03, side = narrow && pi % 2, rowV = side ? 11.22 : ROW_V;
+        // the others' sets and flowers lie behind their wall, so they are tipped up toward the middle of the table to be read over it
+        const tip = pi && !side ? -24 * DEG : 0, lift = Math.sin(Math.abs(tip)) * TL / 2;
+        let order = [];
+        if (pi !== 0 && !winner){
+          for (const x of p.hand) if (!arrive.has(x.id)){ const di = S.dealt && S.dealt.get(x.id); arrive.set(x.id, di != null && (dealing || fresh) ? di : 1000 + arriveN++); }
+          const rest = p.hand.filter(x => x.id !== p.drawnId).sort((a, b) => arrive.get(a.id) - arrive.get(b.id)); order = drawn ? rest.concat([drawn]) : rest;
+        }
+        const fW = p.flowers.length * fst, hW = order.length * 1.02 + (drawn && pi !== 0 && !winner ? .3 : 0), mW = winner ? 0 : p.melds.reduce((a, m) => a + m.tiles.length * mst, 0) + .25 * Math.max(0, p.melds.length - 1);
+        let u;
+        const end = pi === 0 && narrow ? 8.6 : 10.9;
+        if (pi === 0 || side){ u = -end; } // yours (and, on a phone, the side players'): flowers from the left end, sets from the right end
+        else u = -(fW + (fW ? .5 : 0) + hW + (mW ? .5 : 0) + mW) / 2;
+        for (const f of p.flowers){ const ps = pose(pi, u + fst / 2, rowV, LIE * fsc + lift * fsc, tip, 0, fsc, f.id); want.set(f.id, { where: 'main', zone: 'flower', snd: 'place', hide: side, wait: dealPhase === 2 ? dwait(f.id) : 0, pose: side ? ps : reach(ps, .7) }); u += fst; } // a phone shows no side flowers: they would push the frame out
+        if (fW) u += .5;
+        order.forEach((x, i) => {
+          const c = u + .51 + i * 1.02 + (drawn && i === order.length - 1 ? .3 : 0);
+          want.set(x.id, { where: 'main', zone: 'hand', wait: dealPhase === 2 ? dwait(x.id) : 0, snd: null, hide: side, pose: pose(pi, c, HAND_V, STAND, UP, 0, 1, x.id) });
         });
-        cur -= .2;
-      });
-      lastMeldKey.set(pi + ':n', true);
-      let fc = MB0; const fsc = .9;
-      for (const f of p.flowers){ want.set(f.id, { where: 'main', zone: 'flower', snd: 'place', wait: dealPhase === 2 ? dwait(f.id) : 0, pose: pi % 2 ? pose(pi, fc + TW * fsc / 2, MV, LIE * fsc, 0, 0, fsc, f.id) : reach(pose(pi, fc + TW * fsc / 2, MV, LIE * fsc, 0, 0, fsc, f.id), .7) }); fc += TW * fsc + .04; }
-      // discards: a grid of six per row, in the order thrown
+        u += hW + (hW && mW ? .5 : 0);
+        if (pi === 0 || side) u = end - mW;
+        if (!winner) p.melds.forEach((m, mi) => { // a winner's sets are with the winning hand
+          const mk = pi + ':' + mi, mkey = m.type + m.tiles.length, isNew = !fresh && lastMeldKey.has(pi + ':n') && lastMeldKey.get(mk) !== mkey;
+          lastMeldKey.set(mk, mkey);
+          const lastI = m.tiles.length - 1;
+          m.tiles.forEach((x, i) => {
+            const down = m.concealed && m.type === 'kong' && (i === 0 || i === 3);
+            const wt = !isNew || rm ? 0 : m.claimed === x.id ? 0 : .07 + i * .035;
+            want.set(x.id, { where: 'main', zone: 'meld', wait: wt, snd: isNew ? (i === lastI ? (m.type === 'chow' ? 'chow' : m.type === 'kong' ? 'kong' : 'pung') : null) : 'place', pose: reach(pose(pi, u + mst / 2, rowV, LIE * MS + lift, down ? DOWN - tip : tip, 0, MS, x.id), .7) });
+            u += mst;
+          });
+          u += .25;
+        });
+        lastMeldKey.set(pi + ':n', true);
+      }
+      // discards: a grid of six per row in front of the player, in the order thrown
       p.discards.forEach((d, i) => {
         const sl = discardSlot(i, p.discards.length);
         const lifted = S.ui && S.ui.mode === 'claim' && S.lastDiscard && S.lastDiscard.id === d.id;
@@ -1181,10 +1307,17 @@ function sync(){
       });
     });
   }
-  if (!lesson && dealPhase !== 1 && dealPhase !== 'wash'){ const nx = Math.min(9.75, Math.max(7.2, xNeed)); if (Math.abs(nx - playX) > .25 || (fresh && nx !== playX)){ playX = nx; if (narrow) fitCamera(false); } }
+  if (!booting) expoT = lesson ? .88 : 1; // the lesson's lamp a touch lower: the pale faces held up to it washed out
+  if (lesson){ const lz = zNeed > 10.5 ? 13.4 : 0; if (lz !== lessonZ){ lessonZ = lz; fitCamera(false); } }
+  if (!lesson && dealPhase !== 1 && dealPhase !== 'wash'){
+    const nx = Math.min(11.6, Math.max(7.2, xNeed)), nz = Math.max(11.4, Math.min(13.6, zNeed));
+    if (Math.abs(nx - playX) > .25 || Math.abs(nz - playZ) > .25 || (fresh && (nx !== playX || nz !== playZ))){ playX = nx; playZ = nz; if (narrow) fitCamera(false); }
+  }
   // the lesson lays loose tiles straight onto the cloth; every other tile waits in the wall around the table
   if (S.lay && dealPhase !== 'wash'){
-    for (const L of S.lay){ want.set(L.id, { where: 'main', zone: 'lay', snd: L.snd === undefined ? 'place' : L.snd, pose: { x: L.x, y: LIE * (L.s || 1) + (L.lift || 0), z: L.z, rx: L.down ? DOWN : 0, ry: L.ry || 0, rz: 0, sc: L.s || 1 } }); }
+    // a lesson tile face up is tipped toward the camera, so its dots can be counted and its numerals read; it stands on its near edge
+    const lt = Math.min(34 * DEG, ct.tilt + 14 * DEG);
+    for (const L of S.lay){ const sc = L.s || 1, tip = L.down || L.wall ? 0 : lt; want.set(L.id, { where: 'main', zone: 'lay', snd: L.snd === undefined ? 'place' : L.snd, pose: { x: L.x, y: LIE * sc + (L.lift || 0) + Math.sin(tip) * TL * sc / 2, z: L.z, rx: L.down ? DOWN : tip, ry: L.ry || 0, rz: 0, sc } }); }
   }
   if (lesson && dealPhase !== 'wash'){
     let k = 0;
@@ -1270,16 +1403,21 @@ function sync(){
   // the newest discard keeps a soft rim until the next one; tiles matching the one you hold up get a cool rim, so dead tiles show
   const ld = S.lastDiscard ? S.lastDiscard.id : null, dt = typeof deadType === 'function' ? deadType() : null, seen = new Set();
   if (dt != null) for (const p of S.players){ for (const d of p.discards) if (d.t === dt) seen.add(d.id); for (const m of p.melds) m.tiles.forEach((x, i) => { if (x.t === dt && !(m.concealed && m.type === 'kong' && (i === 0 || i === 3))) seen.add(x.id); }); }
+  const wid = S.turn === -1 && winMark ? winMark.id : null; // the tile that won the hand keeps a gold edge while it is shown
   for (const o of tiles){
-    const mat = o.id === ld ? (S.ui && S.ui.mode === 'claim' ? M.rim : M.rimSoft) : seen.has(o.id) ? M.rimDead : null;
+    const mat = o.id === wid ? M.rim : o.id === ld ? (S.ui && S.ui.mode === 'claim' ? M.rim : M.rimSoft) : seen.has(o.id) ? M.rimDead : null;
     o.rim.visible = !!mat && o.g.visible; if (mat) o.rim.material = mat;
   }
-  lastDiscardId = ld;
+  lastDiscardId = ld; if (S.lastDiscard) lastDiscardFrom = S.lastDiscard.from;
   // plaques, the round marker, the dealer's disc and the lamps
   fixT = lesson ? 0 : 1;
   if (!lesson){ for (let s = 0; s < 4; s++) drawPlaque(s); drawMarker(); }
   { const [dx, dz] = seatXZ(S.dealer, S.dealer === 2 ? 5.1 : -5.1, 13.95); discT.set(dx, .86, dz); if (!discSet || fixIn < .05){ dealerDisc.position.copy(discT); discSet = true; } }
-  const myMove = S.turn === 0 && S.ui && (S.ui.mode === 'discard' || S.ui.mode === 'claim');
+  const myMove = !!(S.ui && (S.ui.mode === 'claim' || (S.turn === 0 && S.ui.mode === 'discard'))); // a throw or a call: your move
+  { // whose turn: the plaque that glows and where the chevron points; after a win, at the winner, the chevron at who threw the tile
+    const active = S.turn >= 0 && dealPhase === 0 && !lesson ? S.turn : -1, won = S.turn === -1 && S.reveal != null && winMark;
+    setTurnFx(active >= 0 ? active : won ? S.reveal : -1, active >= 0 ? active : won ? (winMark.from != null ? winMark.from : S.reveal) : -1);
+  }
   warmT = myMove ? 1 : 0; turnIT = S.turn >= 0 && dealPhase === 0 ? 1 : 0;
   if (S.turn >= 0){ const [tx, tz] = seatXZ(S.turn, 0, 8.2); turnPosT.set(tx, 0, tz); }
   updateHandFx();
@@ -1303,10 +1441,10 @@ function updateHandFx(){
     const base = h.base || (h.base = {});
     if (!h.tgt._b){ h.tgt._b = { y: h.tgt.y, rx: h.tgt.rx }; }
     const b = h.tgt._b, pk = ui.mode === 'chowpick' && ui.need && ui.need.has(h.t), sel = S.selected === h.id || pk, hint = S.hintId === h.id, hov = (can || ui.mode === 'chowpick') && (hoverId === h.id || focusId === h.id);
-    const y = b.y + (sel ? .12 : hint ? .1 : hov ? .04 : 0), rx = b.rx - (sel ? 10 * DEG : 0);
+    const y = b.y + (sel ? TL * .35 : hint ? .16 : hov ? .12 : 0), rx = b.rx - (sel ? 10 * DEG : 0); // chosen: up by a third of its height; under the pointer: a little
     if (Math.abs(h.tgt.y - y) > 1e-4 || Math.abs(h.tgt.rx - rx) > 1e-4){ h.tgt.y = y; h.tgt.rx = rx; h.active = true; }
     h.rim.visible = sel || hint; h.rim.material = sel ? M.rim : M.rimSoft;
-    const g = sel ? .012 : hov ? .03 : 0; if (h.glowT !== g){ h.glowT = g; h.active = true; }
+    const g = sel ? .2 : hov ? .06 : hint ? .05 : 0; if (h.glowT !== g){ h.glowT = g; h.active = true; } // a warm glow on the chosen tile
     if (h.id === tipId){ tipDot.visible = true; tipDot.position.set(h.tgt.x, b.y - Math.cos(LEAN) * STAND + .09, h.tgt.z + .6); }
   }
   wake();
@@ -1347,7 +1485,7 @@ function stillLife(first){
     o.shown = false; o.zone = wall ? 'wall' : 'lay';
   }
   lastHandKey = null; lastDiscardId = null; lastRackIdx = new Map();
-  fixT = 0; turnIT = 0; warmT = 0; wake();
+  fixT = 0; turnIT = 0; warmT = 0; swellT = 0; if (!booting) expoT = 1; winMark = null; trayW = 0; setTurnFx(-1, -1); wake();
 }
 function fixtures(dt){ // plaques sink into the rail, the marker and the dealer's disc are lifted away
   if (Math.abs(fixIn - fixT) < .002){ if (fixIn !== fixT){ fixIn = fixT; } else return false; }
@@ -1355,7 +1493,6 @@ function fixtures(dt){ // plaques sink into the rail, the marker and the dealer'
   const e = fixIn;
   plaques.forEach((P, s) => { P.g.visible = e > .01; P.g.position.y = .83 - (1 - e) * 1.5; });
   if (marker){ marker.g.visible = e > .01; marker.g.scale.setScalar(.6 * Math.max(.001, e)); dealerDisc.visible = e > .01; dealerDisc.scale.setScalar(Math.max(.001, e)); }
-  for (const l of seatLines) l.visible = false; // v10: the coloured lines read as guides drawn on the cloth; the grids sit in front of each seat, as at a real table
   return true;
 }
 
@@ -1648,10 +1785,13 @@ async function deal(){
 }
 function warmUp(){ expo = .0; expoT = 1; expoK = 1.5; booting = false; if (ok){ renderer.toneMappingExposure = .02; wake(); } }
 function pushTo(pi, amt = 1){
+  swellT = 1; wake(); // every win: the lamp warms and the hand gets its stage, whether or not the camera moves
   if (reduced()) return;
-  const [x, z] = seatXZ(pi, 0, 8); pushX = x * .45; pushZ = z * .45; pushT = amt;
-  // on a tall phone the result slip covers the lower table: slide the table up instead of pushing in
-  if (W < 720 && W < H){ pushX = 0; pushZ = pi === 0 ? 13 : pi === 2 ? 3 : 8; pushT = 1; pushZoom = 0; } else { pushZoom = .14; if (W > H * 1.1) pushX += 5.5; } // v10: the slip sits on the right, so the table slides left and the winning hand stays in view
+  // the winning hand lies in the middle of the cloth: lean in on it. The results then cover part of the screen: on a tall phone
+  // the slip covers the lower table, so the table slides up; on a wide screen it sits on the right, so the table slides left
+  pushT = amt;
+  if (W < 720 && W < H){ slipX = 0; slipZ = 7.5; pushT = 1; pushZoom = 0; } else { pushZoom = .14; slipX = W > H * 1.1 ? 5.5 : 0; slipZ = 0; }
+  pushX = slipX; pushZ = 2.4 + slipZ;
   wake();
 }
 function nudge(id){ const h = hand.get(id); if (h && h.tgt){ h.fx = { kind: 'shake', t: 0, dur: reduced() ? .01 : .3 }; h.active = true; wake(); } } // a small no: side to side, once
@@ -1675,5 +1815,5 @@ function pointXY(x, z, y = 0){ return screenXY(cam, x, y, z); }
 /* where the next tile will be drawn from, so the count can sit beside it */
 function plaqueXY(s){ const P = plaques[s]; if (!P || !P.g.visible) return null; return screenXY(cam, P.g.position.x, P.g.position.y, P.g.position.z); }
 function wallXY(){ if (!S || !S.wall || !S.wall.length) return null; const o = tiles[S.wall[0].id]; if (!o || !o.g.visible) return null; const q = o.tgt || o.pos; return screenXY(cam, q.x, q.y + .9, q.z); }
-return { flying, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
+return { flying, winBeat, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
 })();
