@@ -1004,11 +1004,200 @@ table.cmp.pts td:last-child,table.cmp.pts th:last-child{white-space:nowrap;text-
 @media (max-width:560px){ table.cmp{min-width:0} table.cmp .row .tile{--w:20px} table.cmp td{padding-right:6px} }
 table.cmp .row{flex-wrap:nowrap}
 
+/* ================= v13: one place for every message during play =================
+   The action bar sits in the strip between your name plate and your rack (above the plate on a narrow phone).
+   While it is up, the coach line and the helper chip step aside, so nothing is printed over anything else. */
+#actions{left:0;right:0;flex-direction:row;justify-content:center;align-items:flex-end;padding:0 12px;z-index:24}
+#actions > .actout{bottom:0;flex-direction:row;justify-content:center}
+#actions .cbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 10px;pointer-events:auto;max-width:calc(100% - 128px)}
+@media (max-width:719px){#actions .cbar{max-width:100%}}
+#actions .calls{gap:8px;flex-wrap:wrap;justify-content:center}
+body.acting #coach,body.acting #strip > #ghosts{visibility:hidden}
+@media (max-width:719px){body.acting #strip > #ghosts{visibility:visible}}
+.offer{display:flex;align-items:center;gap:9px;padding:4px 12px 4px 4px;border-radius:8px;background:var(--ebony);color:#F3E8D2;box-shadow:inset 0 0 0 1px rgba(214,180,106,.3),0 6px 14px rgba(0,0,0,.35)}
+.offer .tile{--w:38px}
+.offer span{display:flex;flex-direction:column;gap:3px;text-align:left}
+.offer small{font:400 13px/1.1 var(--body);color:#D9CCAE}
+.offer b{font:600 17px/1.1 var(--display);color:#FFF3DA;white-space:nowrap}
+.call{position:relative;flex-direction:column;gap:3px;min-height:52px;min-width:104px;padding:5px 16px 6px;text-transform:none;letter-spacing:.02em;font:600 19px/1 var(--display)}
+.call .lb{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.call .pv{display:flex;gap:1px}
+.call .pv .tile{--w:17px}
+.call small{display:block;font:400 12.5px/1.15 var(--body);letter-spacing:0;opacity:.95;white-space:nowrap}
+.call kbd{display:none;position:absolute;top:3px;right:4px;font-size:10px;padding:2px 3px}
+@media (pointer:fine) and (min-width:1024px){.call kbd{display:block}}
+.call .tipb{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:#FFF3DA;color:#24180E;font:600 11px/1 var(--display);font-style:normal;padding:3px 7px 4px;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.call.rec{outline:2px solid #FFF3DA;outline-offset:2px}
+.whyline{display:none}
+/* the helper chip at the left of the strip: a number you can read, and the tiles that would win at a size you can see */
+#strip > #ghosts{pointer-events:auto;cursor:pointer}
+.near{font:500 15px/1.1 var(--body)}
+.near b{font:600 20px/1 var(--display);color:#FFE2A0;margin-right:2px}
+.near.ready{font:600 15px/1.1 var(--display);color:#FFE2A0}
+.ghost .tile{--w:30px}
+@media (max-width:719px){.ghost .tile{--w:26px}.near{font-size:13.5px}.near b{font-size:17px}}
+/* the hand pill: which hand, and how many tiles are left to draw */
+#hpill{position:absolute;top:max(14px,env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:8px;padding:6px 12px 8px;border-radius:999px;background:var(--ebony);color:#E8DCC2;font:400 14px/1 var(--body);white-space:nowrap;box-shadow:inset 0 0 0 1px rgba(214,180,106,.26);overflow:hidden}
+#hpill[hidden]{display:none}
+#hpill b{font:600 15px/1 var(--display);color:#FFF3DA}
+#hpill > i{width:4px;height:4px;border-radius:50%;background:rgba(214,180,106,.6)}
+#hpill u{position:absolute;left:10px;right:10px;bottom:3px;height:2px;border-radius:1px;background:rgba(214,180,106,.22);text-decoration:none}
+#hpill u::after{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--f) * 100%);background:var(--gilt);border-radius:1px}
+#hpill.low u::after{background:#E8A23A}
+#hpill.low > span:last-of-type b{color:#FFC46B}
+#hpill.side{left:max(70px,calc(env(safe-area-inset-left,0px) + 70px));transform:none}
+/* between hands: one short card */
+#handcard{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:33;padding:16px 26px 18px;text-align:center;min-width:min(320px,90vw);max-width:90vw;animation:slipIn .22s var(--ease)}
+#handcard[hidden]{display:none}
+#handcard h3{margin:0 0 6px;font:600 30px/1.05 var(--display);color:var(--ink2);white-space:nowrap}
+#handcard p{margin:0;font:400 17px/1.35 var(--body);color:#3A2B1C}
+/* ---------- v13 result slip: a centred card, the outcome first, two columns when there is room ---------- */
+.slipwrap{align-items:center;justify-content:center;padding:12px}
+@media (min-width:720px) and (max-width:1100px){.slipwrap{padding-top:66px}}
+.slip{width:min(720px,100%);max-height:100%;padding:18px 22px 14px}
+.shead{align-items:center;gap:14px;margin-bottom:10px}
+.shead .sht{min-width:0;flex:1}
+.slip h2{font:600 clamp(28px,3.6vw,38px)/1 var(--display);white-space:nowrap;margin:0 0 6px}
+.slip .lead{font:400 17px/1.35 var(--body);color:#3A2B1C}
+.shead .bigpay{opacity:1;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;flex:none}
+.shead .bigpay b{font:600 46px/1 var(--display);color:#1e6b3a;font-variant-numeric:tabular-nums}
+.shead .bigpay.neg b{color:#A8281E}.shead .bigpay.zero b{color:#6B5537}
+.shead .bigpay small{font:400 13px/1 var(--body);color:#6B5537;margin-top:4px}
+.sbody{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 24px;align-items:start}
+.sbody.one{grid-template-columns:minmax(0,1fr)}
+.scb .ln.tot{border:0;border-radius:8px;background:rgba(150,112,52,.1);padding:10px 12px;margin-bottom:8px}
+.scb .ln.tot .lt span,.scb .ln.tot b{font-size:24px;white-space:nowrap}
+.payh{margin-top:2px}
+.pays{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;margin:4px 0 10px}
+.pays div{display:grid;grid-template-columns:1fr auto;align-items:baseline;border-top:1px solid #E1D0AE;padding:5px 0 3px}
+.pays div span{font:400 16px/1.2 var(--body)}
+.pays div b{font:600 22px/1.1 var(--display);text-align:right}
+.pays div small{grid-column:1/-1;font-size:13px;color:#7A6346}
+.news{gap:6px}
+.news .rw{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;background:#FFF8EA;box-shadow:inset 0 0 0 1px #E1CFA9;animation:riseIn .28s var(--ease) both;animation-delay:calc(.6s + var(--i,0) * 160ms)}
+.news .rw::before{display:none}
+.news .rw i{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:5px;background:#962A22;color:#FFF3DA;font:400 16px/1 var(--brush);font-style:normal}
+.news .rw span{font:400 15.5px/1.3 var(--body);color:#2A1D12}
+.news > div:not(.rw){padding-left:0}
+.sfoot{gap:14px}
+.sbtns .tbtn{white-space:nowrap}
+.sfoot .rank{min-width:0}
+@media (max-width:719px){
+  .slipwrap{align-items:flex-end;padding:0}
+  .slip{width:100%;max-height:82%;padding:14px 16px max(12px,env(safe-area-inset-bottom,0px))}
+  .sbody{grid-template-columns:minmax(0,1fr)}
+  .scb{order:-1}
+  .slip h2{font-size:26px}
+  .shead .bigpay b{font-size:32px}
+  .slip .lead{font-size:16px}
+}
+@media (max-height:480px){
+  .slip{padding:10px 16px 8px}
+  .shead{margin-bottom:4px}.shead .seal{display:none}
+  .slip h2{font-size:24px;margin-bottom:2px}.slip .lead{font-size:14.5px}
+  .shead .bigpay b{font-size:30px}
+  .sfoot{padding-top:6px}.sfoot .rank{display:none}
+}
+/* ---------- the end of a game ---------- */
+.finalwrap{z-index:46}
+.final{width:min(560px,100%);max-height:100%;overflow:auto;padding:22px 26px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.final .eyebrow{margin:0;font:600 14px/1 var(--display);color:#962A22}
+.final h2{margin:0;font:600 clamp(30px,5vw,42px)/1.05 var(--display);color:var(--ink2)}
+.final .fsub{margin:0;font:400 17px/1.3 var(--body);color:#5A452C}
+.podium{display:grid;grid-template-columns:repeat(3,1fr);align-items:end;gap:8px;width:100%;max-width:420px;margin-top:6px}
+.pd{display:flex;flex-direction:column;align-items:center;gap:4px}
+.pd .pn{display:flex;align-items:center;gap:6px;font:600 16px/1.1 var(--display);white-space:nowrap}
+.pd .pn i,.p4 i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.pd b{font:600 20px/1 var(--display);color:#3A2B1C}
+.pd .pb{width:100%;display:grid;place-items:start center;padding-top:8px;font:600 26px/1 var(--display);color:#FFF3DA;border-radius:6px 6px 0 0;background:#8C7350}
+.pd.p1 .pb{height:96px;background:#B8893A}.pd.p2 .pb{height:70px;background:#9A9384}.pd.p3 .pb{height:52px;background:#9C6B42}
+.pd.me .pn{color:#962A22}.pd.me .pb{box-shadow:inset 0 0 0 3px #962A22}
+.p4{font:400 15px/1.3 var(--body);color:#5A452C;display:flex;align-items:center;gap:6px}
+.p4.me{color:#962A22;font-weight:700}
+.frank{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin-top:4px}
+.frank > div{flex:1}
+.frank .rname{display:flex;justify-content:space-between;gap:10px}
+.frank .rname em{font:400 14px/1 var(--body);font-style:normal;color:#1e6b3a}
+.frank small{display:block;margin-top:4px;font:400 13.5px/1 var(--body);color:#6B5537}
+.rankup{display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:8px;background:#FFF8EA;box-shadow:inset 0 0 0 2px #962A22;font:600 18px/1.1 var(--display);color:#962A22;animation:stampDown .35s var(--ease) both .4s}
+.rankup span{font:400 22px/1 var(--brush)}
+.fq{width:100%;display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font:400 15px/1.3 var(--body);color:#3A2B1C;border-top:1px solid #E1D0AE;padding-top:10px}
+.fq b{width:100%;font:600 15px/1 var(--display)}
+.fq span{display:flex;align-items:center;gap:6px}
+.fq span i{width:12px;height:12px;border-radius:3px;border:1.5px solid #8A7558}
+.fq span.done{color:#7A6346;text-decoration:line-through}
+.fq span.done i{background:#962A22;border-color:#962A22}
+.fbtns{display:flex;gap:12px;justify-content:center;margin-top:6px}
+.fbtns .tbtn{white-space:nowrap}
+@media (max-height:600px){.final{gap:6px;padding:14px 20px}.pd.p1 .pb{height:64px}.pd.p2 .pb{height:48px}.pd.p3 .pb{height:36px}.fq{display:none}}
+.news > div.more::before{display:none}
+.news > div.more{padding-left:2px}
+@media (max-width:719px){.sfoot{flex-wrap:wrap;gap:8px}.sfoot .rank{flex:1 1 100%;margin:0}.sbtns{flex:1 1 100%}.sbtns .tbtn.big{flex:1}}
+@media (max-height:480px) and (min-width:720px){.slipwrap{padding:8px 112px}}
+/* the rules book: Back and Next stay at the bottom of the book, outside the scrolling page */
+.bnav{flex:none;padding:10px 24px 16px;border-top:1px solid #E1D0AE}
+.bnav[hidden]{display:none}
+.bnav .booknav{margin:0}
+@media (max-width:420px){#hpill .tw{display:none}}
+/* ---------- v13: one button system ----------
+   Primary: red, cream type. Secondary: cream with a brown edge. Tertiary: words only. All share one shape:
+   10 px corners, a short lip underneath, sentence-case labels with no letter spacing. Disabled is plainly grey. */
+.gb,.paper .tbtn,.tbtn{border-radius:10px;letter-spacing:0;text-transform:none;font-weight:600}
+.gb,.paper .tbtn{--bc:#F6EEDC;--bl:#B8A27A;--fc:#24180E;background:var(--bc);color:var(--fc);box-shadow:inset 0 0 0 1.5px #C9B48A,0 3px 0 var(--bl),0 6px 14px rgba(0,0,0,.22)}
+.gb.red,.paper .tbtn.prime,.gb.big:not(.gold):not(.jade){--bc:#A8322A;--bl:#5E1712;--fc:#FFF3E2;box-shadow:0 3px 0 var(--bl),0 8px 18px rgba(0,0,0,.28)}
+.gb.jade{--bc:#226E55;--bl:#123F30;--fc:#F2FFF7;box-shadow:0 3px 0 var(--bl),0 6px 14px rgba(0,0,0,.22)}
+.gb.gold{--bc:#C99A3E;--bl:#7C5C1F;--fc:#24180E;box-shadow:0 3px 0 var(--bl),0 6px 14px rgba(0,0,0,.22)}
+.gb.dark{--bc:#3A2616;--bl:#20140B;--fc:#F4EAD5;box-shadow:0 3px 0 var(--bl),0 6px 14px rgba(0,0,0,.22)}
+.paper .tbtn.prime{background:var(--bc);letter-spacing:0}
+.paper .tbtn.prime:hover{background:#B43A31}
+.gb:active,.paper .tbtn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--bl)}
+.paper .tbtn{min-height:46px;padding:0 18px 2px;font:600 18px/1 var(--display)}
+.paper .tbtn.big{min-height:52px;font-size:20px;padding:0 24px 2px}
+.gb{min-height:48px}
+.gb.big{min-height:58px;border-radius:12px}
+.gb[disabled],.paper .tbtn[disabled],.paper .tbtn.prime[disabled]{--bc:#DDD2BC;--fc:#8E8069;--bl:#C3B596;background:#DDD2BC;color:#8E8069;opacity:1;filter:none;cursor:not-allowed;box-shadow:inset 0 0 0 1.5px #CBBC9C}
+.gb[disabled]:active,.paper .tbtn[disabled]:active{transform:none}
+.tbtn.ter,.gb.ter{background:none;box-shadow:none;text-decoration:underline;text-underline-offset:3px}
+/* the title's Play button is the same primary button, just bigger */
+#hPlay.gb.big{border-radius:12px;background:#A8322A;font:600 26px/1 var(--display);letter-spacing:.02em;text-transform:none;padding:0 40px 3px;min-height:62px;box-shadow:0 4px 0 #5E1712,0 14px 30px rgba(0,0,0,.5)}
+#hPlay.gb.big:active{transform:translateY(2px);box-shadow:0 1px 0 #5E1712}
+/* the take buttons: the same shape, coloured by what they do */
+.call{border-radius:10px;box-shadow:0 3px 0 var(--clip,#5A4428),0 8px 18px rgba(0,0,0,.4)}
+.call.k-win{--clip:#5E1712}.call.k-pung,.call.k-kong{--clip:#7C5C1F}.call.k-chow{--clip:#123F30}
+.call:not(.k-win):not(.k-pung):not(.k-kong):not(.k-chow){--clip:#000;box-shadow:inset 0 0 0 1.5px rgba(214,180,106,.4),0 3px 0 #000,0 8px 18px rgba(0,0,0,.4)}
+.call:active,.call.k-win:active,.call.k-pung:active,.call.k-kong:active,.call.k-chow:active{transform:translateY(2px);box-shadow:0 1px 0 var(--clip,#000)}
+.menu .mq{margin:0;font:400 17px/1.4 var(--body);color:#3A2B1C;text-align:center}
+/* the help question and other choice cards */
+.first .tbtn{align-items:flex-start;text-align:left;min-height:56px;padding:9px 14px 10px;letter-spacing:0}
+.first .tbtn b{font:600 18px/1.15 var(--display)}
+.first .tbtn small{font:400 14.5px/1.25 var(--body);opacity:.9}
+.first h2{font:600 28px/1.1 var(--display)}
+.first p{font:400 16px/1.35 var(--body)}
+/* ---------- v13 home: lighter room, the title on a dark card, three cards for what to do next ---------- */
+body.athome #veil::before{background:rgba(10,6,3,.16)}
+@media (min-aspect-ratio:3/4){
+  #screen-home .title{background:rgba(14,10,6,.78);border-radius:16px;padding:26px 34px 22px;box-shadow:inset 0 0 0 1px rgba(214,180,106,.22),0 20px 50px rgba(0,0,0,.45);margin-top:0;max-width:calc(100vw - 24px)}
+}
+.hcards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:min(620px,88vw)}
+.hc{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:11px 14px 12px;border:0;border-radius:10px;background:rgba(239,228,204,.08);box-shadow:inset 0 0 0 1px rgba(214,180,106,.3);color:#F3E8D2;text-align:left;cursor:pointer;min-height:64px}
+.hc:hover{background:rgba(239,228,204,.14)}
+.hc:active{transform:translateY(1px)}
+.hc b{font:600 17px/1.1 var(--display);color:#FFF3DA}
+.hc small{font:400 13.5px/1.25 var(--body);color:#D9CCAE}
+.hc .bar{display:block;width:100%;height:5px;border-radius:3px;background:rgba(239,228,204,.18)}
+.hc .bar i{display:block;height:100%;border-radius:3px;background:var(--gilt)}
+.hnew{position:absolute;top:-8px;right:10px;font:600 11px/1 var(--display);font-style:normal;background:#A8322A;color:#FFF3E2;padding:3px 7px 4px;border-radius:4px}
+@media (max-width:600px){.hcards{grid-template-columns:1fr;gap:8px;width:min(360px,92vw)}.hc{min-height:0;padding:9px 12px}.hc small{font-size:13px}}
+@media (max-height:520px){.hcards{gap:8px}.hc{min-height:0;padding:7px 12px 8px}.hc small{display:none}.hc .bar{height:4px}#screen-home .title{padding:14px 26px 12px;gap:10px}.today{display:none}}
+#ctl #bHint.nudge{animation:hintNudge .9s ease-in-out 3;--bc:var(--gold);--fc:#24180E}
+@keyframes hintNudge{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+@media (prefers-reduced-motion:reduce){#ctl #bHint.nudge{animation:none}}
+
 </style>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <filter id="brushy" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="4" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="2.4"/></filter>
 </defs></svg>
-<div id="boot"><div class="bw"><i>和</i>Tilewind</div><div class="bl"><i id="bootBar"></i></div><div id="bootMsg">Loading</div></div>
+<div id="boot"><div class="bw"><i>風</i>Tilewind</div><div class="bl"><i id="bootBar"></i></div><div id="bootMsg">Loading</div></div>
 <script>window.TWprog=function(p){var b=document.getElementById('bootBar');if(b)b.style.setProperty('--p',Math.max(4,Math.min(100,p))+'%');};TWprog(12);</script>
 <div id="stage"></div>
 <div id="veil"></div>
@@ -1018,6 +1207,8 @@ table.cmp .row{flex-wrap:nowrap}
     <div id="wallTag" class="ontable" hidden></div><button id="seatTag1" class="seattag r" hidden></button><button id="seatTag3" class="seattag l" hidden></button>
     <button class="gb sm dark" id="lookBack" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 6l-6 6 6 6M4.8 12h14.7"/></svg>My seat</button></div>
   <div id="actions"></div>
+  <div id="hpill" aria-live="off" hidden></div>
+  <div id="handcard" class="paper" role="status" hidden></div>
   <div id="strip">
     <div id="ghosts" aria-live="polite"></div>
     <div class="coach" id="coach" aria-live="polite"></div>
@@ -3569,7 +3760,7 @@ const IMG = [];
 let tileT = 0, tileMat = null;
 function renderTileImages(n = 42){
   if (tileT >= 42) return true;
-  if (tier === 0 && n < 42) n = 1; // in the background on a slow machine: one picture a step, so the title screen never misses a frame for long
+  if (tier === 0 && n < 42) n = 2; // in the background on a slow machine: two pictures a step (one read back), so the title screen never misses a frame for long
   const iw = 150, ih = 210;
   const sc = new T3.Scene(); sc.environment = envMap();
   const key = new T3.DirectionalLight(0xFFE8C8, 3.8); key.position.set(-3, 9, 5); key.castShadow = true;
@@ -3585,25 +3776,36 @@ function renderTileImages(n = 42){
   // drawn in the corner of the table's own canvas and copied out, so the canvas is never resized (that cost two new drawing buffers a step).
   // The canvas is opaque (so the page can put it on screen without blending it over anything), so each picture is drawn twice,
   // over black and over white: the difference gives back the soft shadow's transparency exactly
-  const corner = canvas.width >= iw && canvas.height >= ih;
-  if (!corner){ renderer.setPixelRatio(1); renderer.setSize(iw, ih, false); }
+  const corner = canvas.width >= iw * 2 && canvas.height >= ih;
+  if (!corner){ renderer.setPixelRatio(1); renderer.setSize(iw * 2, ih, false); }
   const pr = renderer.getPixelRatio(), vw = iw / pr, vh = ih / pr;
-  const out = document.createElement('canvas'); out.width = iw; out.height = ih; const g2 = out.getContext('2d', { willReadFrequently: true });
-  const shot = (bg, first) => {
-    renderer.setClearColor(bg, 1); renderer.setScissorTest(true); renderer.setScissor(0, 0, vw, vh); renderer.setViewport(0, 0, vw, vh); renderer.clear();
-    renderer.shadowMap.needsUpdate = first; renderer.render(sc, c); renderer.setScissorTest(false);
-    g2.drawImage(canvas, 0, canvas.height - ih, iw, ih, 0, 0, iw, ih); return g2.getImageData(0, 0, iw, ih);
-  };
-  for (const end = Math.min(42, tileT + n); tileT < end; tileT++){
-    m.face.geometry = faceGeos[tileT];
-    const k = shot(0x000000, true), wh = shot(0xffffff, false), a = k.data, b = wh.data;
-    for (let i = 0; i < a.length; i += 4){
-      const al = 255 - Math.max(b[i] - a[i], b[i + 1] - a[i + 1], b[i + 2] - a[i + 2], 0);
-      if (al <= 0){ a[i] = a[i + 1] = a[i + 2] = a[i + 3] = 0; continue; }
-      const f = 255 / al; a[i] = Math.min(255, a[i] * f); a[i + 1] = Math.min(255, a[i + 1] * f); a[i + 2] = Math.min(255, a[i + 2] * f); a[i + 3] = al;
+  const out = document.createElement('canvas'); out.width = iw; out.height = ih; const g2 = out.getContext('2d');
+  // several pictures side by side, each over black then over white, read back from the GPU in one go (a read back stalls the GPU, so they are few)
+  const per = Math.max(1, Math.min(6, Math.floor(canvas.width / (iw * 2)))), gl = renderer.getContext(), all = new Uint8Array(iw * 2 * per * ih * 4); let first = true;
+  for (const end = Math.min(42, tileT + n); tileT < end;){
+    const batch = Math.min(per, end - tileT);
+    renderer.setScissorTest(true);
+    for (let j = 0; j < batch; j++){
+      m.face.geometry = faceGeos[tileT + j];
+      for (let w = 0; w < 2; w++){
+        const x = (j * 2 + w) * vw; renderer.setClearColor(w ? 0xffffff : 0x000000, 1); renderer.setScissor(x, 0, vw, vh); renderer.setViewport(x, 0, vw, vh); renderer.clear();
+        renderer.shadowMap.needsUpdate = first; first = false; renderer.render(sc, c);
+      }
     }
-    g2.putImageData(k, 0, 0);
-    IMG[tileT] = out.toDataURL('image/png');
+    renderer.setScissorTest(false);
+    gl.readPixels(0, 0, iw * 2 * batch, ih, gl.RGBA, gl.UNSIGNED_BYTE, all); // just this strip (a copy of the canvas would take all of it), rows bottom up
+    const rw = iw * 2 * batch * 4;
+    for (let j = 0; j < batch; j++, tileT++){
+      const img = g2.createImageData(iw, ih), d = img.data;
+      for (let y = 0; y < ih; y++) for (let x = 0; x < iw; x++){
+        const o = (y * iw + x) * 4, ka = (ih - 1 - y) * rw + (j * 2 * iw + x) * 4, wa = ka + iw * 4;
+        const al = 255 - Math.max(all[wa] - all[ka], all[wa + 1] - all[ka + 1], all[wa + 2] - all[ka + 2], 0);
+        if (al <= 0) continue;
+        const f = 255 / al; d[o] = Math.min(255, all[ka] * f); d[o + 1] = Math.min(255, all[ka + 1] * f); d[o + 2] = Math.min(255, all[ka + 2] * f); d[o + 3] = al;
+      }
+      g2.putImageData(img, 0, 0);
+      IMG[tileT] = out.toDataURL('image/png');
+    }
   }
   sc.remove(m.g); renderer.toneMappingExposure = oldEx; renderer.setClearColor(0x000000, 1);
   catcher.geometry.dispose(); key.shadow.map && key.shadow.map.dispose();
@@ -3768,7 +3970,7 @@ function newMatch(opts = {}){
       isHuman: i === 0 && !autotest, score: 1000, hand: [], melds: [], discards: [], flowers: [], drawnId: null
     })),
     dealer: 0, handNo: 0, totalHands: mode === 'play' ? settings.length : 1, wall: [], turn: 0,
-    lastDiscard: null, ui: {}, selected: null, matchXp: 0, started: Date.now(), hintId: null,
+    lastDiscard: null, ui: {}, selected: null, matchXp: 0, rank0: typeof rankInfo === 'function' && rankInfo().i, started: Date.now(), hintId: null,
     fed: [], fedBy: [], rs: null, wasReady: false, say: null, callout: null, recent: [], newest: null, order: null, claimWin: null
   };
 }
@@ -3844,7 +4046,7 @@ async function runMatch(loop){
       if (!loop){
         setupHand();
         if (S.mode === 'net'){ await NET.newHand(); S.netDeal = true; NET.pushNow(); }
-        showScreen('game'); fpsStart('deal'); await V.deal(); fpsStop('deal'); S.netDeal = false;
+        showScreen('game'); handCard(); fpsStart('deal'); await V.deal(); fpsStop('deal'); S.netDeal = false;
       } else { if (S.mode === 'net') await NET.newHand(); showScreen('game'); }
       render();
       const r = await playHand(loop); loop = null;
@@ -3856,6 +4058,14 @@ async function runMatch(loop){
   } catch(e){ if (e !== ABORT) console.error(e); }
 }
 
+/* between hands: which hand this is, and the seat wind you now have (it moves round one seat each hand) */
+function handCard(){
+  if (autotest || !S || !document || S.totalHands < 2 || (S.mode !== 'play' && S.mode !== 'net')) return;
+  const el = document.getElementById('handcard'); if (!el) return;
+  const w = seatWind(0), last = S.handNo + 1 === S.totalHands;
+  el.innerHTML = `<h3>Hand ${S.handNo + 1} of ${S.totalHands}</h3><p>${S.handNo === 0 ? `You start as ${WIND_NAME[w]} (${WIND_HAN[w]}). It's the wind on your name plate.` : `Your seat wind is now ${WIND_NAME[w]} (${WIND_HAN[w]}).`}${last ? ' This is the last hand!' : ''}</p>`;
+  fadeShow(el); clearTimeout(el._t); el._t = setTimeout(() => fadeHide(el, 220), 2300);
+}
 async function playHand(st){
   let turn = st ? st.turn : S.dealer, needDraw = st ? st.needDraw : true, kongDraw = st ? st.kongDraw : false;
   if (!st && !autotest && !profile.viewTip && S.mode === 'play' && !(profile.intro >= 1 && profile.intro <= 3)){ profile.viewTip = true; save(); say('Tip: press and hold any tile to see what it is.', 4200); }
@@ -4008,7 +4218,9 @@ async function netClaims(from, d){
 function waitHuman(ui){
   return new Promise((res, rej) => {
     const my = token;
-    S.ui = Object.assign({}, ui, { resolve: v => { S.ui = {}; S.callout = null; S.whyOn = null; if (my !== token) rej(ABORT); else res(v); } });
+    // on your own turn, the hint button gives one gentle nudge after 8 quiet seconds (three pulses, then it rests)
+    const hb = typeof document !== 'undefined' && document ? document.getElementById('bHint') : null, nudge = ui.mode === 'discard' && hb && settings.coach > 0 && S.mode !== 'lesson' ? setTimeout(() => hb.classList.add('nudge'), 8000) : 0;
+    S.ui = Object.assign({}, ui, { resolve: v => { clearTimeout(nudge); if (hb) hb.classList.remove('nudge'); S.ui = {}; S.callout = null; S.whyOn = null; if (my !== token) rej(ABORT); else res(v); } });
     S.callout = ui.callout || null;
     render();
     if (ui.mode === 'discard') setTimeout(() => { const f = document.querySelector('#hand .tile.drawn') || document.querySelector('#hand .tile:last-child'); if (f && document.activeElement && document.activeElement.closest && document.activeElement.closest('#hand')) f.focus(); }, 0);
@@ -4016,8 +4228,8 @@ function waitHuman(ui){
 }
 function humanTurn(so){
   const actions = [];
-  if (so.win) actions.push({ label:'Win!', kind:'win', key:'w', value:{ type:'win' } });
-  for (const t of so.kongs) actions.push({ label:'Kong', kind:'kong', key:'k', tiles:[t,t,t,t], value:{ type:'kong', t } });
+  if (so.win) actions.push({ label:'Win!', kind:'win', key:'w', value:{ type:'win' }, sub:['Finish your hand!'] });
+  for (const t of so.kongs) actions.push({ label:'Kong', kind:'kong', key:'k', tiles:[t,t,t,t], value:{ type:'kong', t }, sub:['Or throw a tile to skip'] });
   const ui = { mode:'discard', actions, coach: coachForTurn(so), moment: so.win && callLevel() === 'guided' };
   if (S.mode !== 'tut' && callLevel() !== 'expert' && settings.coach > 0) ui.callout = firstButtons(actions, true);
   if (so.win && callLevel() !== 'expert') snd('chance');
@@ -4029,11 +4241,13 @@ function humanTurn(so){
 const callLevel = () => S && S.mode === 'tut' ? 'guided' : S && S.mode === 'net' ? (S.online ? (settings.calls === 'guided' ? 'guided' : 'standard') : S.netCalls) : (settings.calls || 'guided');
 function claimActions(o, d){
   const a = [];
-  if (o.ron) a.push({ label:'Win!', kind:'win', key:'w', value:{ type:'ron' } });
-  if (o.kong) a.push({ label:'Kong', kind:'kong', key:'k', value:{ type:'kong' } });
-  if (o.pung) a.push({ label:'Pung', kind:'pung', key:'p', value:{ type:'pung' } });
-  if (o.chows.length) a.push({ label:'Chow', kind:'chow', key:'c', value:{ type:'chow', start:o.chows[0] }, starts:o.chows.slice() });
-  a.push({ label:'Pass', kind:'pass', key:' ', value:null });
+  // each button shows the set it would make, so a new player sees what taking the tile does
+  const t = d.t, run = s => [s, s + 1, s + 2];
+  if (o.ron) a.push({ label:'Win!', kind:'win', key:'w', value:{ type:'ron' }, tiles:[t], sub:['Finish your hand!'] });
+  if (o.kong) a.push({ label:'Kong', kind:'kong', key:'k', value:{ type:'kong' }, tiles:[t,t,t,t] });
+  if (o.pung) a.push({ label:'Pung', kind:'pung', key:'p', value:{ type:'pung' }, tiles:[t,t,t] });
+  if (o.chows.length) a.push({ label:'Chow', kind:'chow', key:'c', value:{ type:'chow', start:o.chows[0] }, starts:o.chows.slice(), tiles: o.chows.length === 1 ? run(o.chows[0]) : null, sub: o.chows.length > 1 ? ['Then pick which run'] : null });
+  a.push({ label:'Pass', kind:'pass', key:' ', value:null, sub:['Skip it'] });
   return a;
 }
 /* what taking it does and costs, in plain words, from the hand as it stands. Nothing here changes how a hand scores. */
@@ -4048,15 +4262,16 @@ function callParts(kind, o, d, full){
   const dom = su.indexOf(Math.max(...su)), other = su.reduce((a, v, i) => a + (i === dom ? 0 : v), 0);
   if (d.t < 27 && suitOf(d.t) !== dom && su[dom] >= 8 && other <= 3) costs.push(`your all-${SUIT_NAME[dom]} hand`);
   if ((kind === 'pung' || kind === 'kong') && !me.melds.some(m => m.type !== 'chow') && groupSort(me.hand).sets.filter(g => g.kind === 'chow').length >= 2 && !groupSort(me.hand).sets.some(g => g.kind === 'pung')) costs.push('the All Chows bonus');
-  let effect = '';
+  let effect = '', short = '';
   if (full && kind !== 'kong'){
     const cur = shanten(c, me.melds.length), need = kind === 'chow' ? null : [d.t, d.t];
     let after = 99;
     if (kind === 'chow') for (const st of o.chows) after = Math.min(after, bestAfterClaim(0, [st, st + 1, st + 2].filter(x => x !== d.t), 1));
     else after = bestAfterClaim(0, need, 1);
     effect = after <= 0 ? 'Then you\'re 1 tile from winning!' : after < cur ? `Then you\'re ${after + 1} tiles from winning.` : 'It won\'t bring you closer to winning.';
+    short = after <= 0 ? '1 tile from winning!' : after < cur ? `${after + 1} tiles from winning` : 'Not closer to winning';
   }
-  return { take, costs, effect };
+  return { take, costs, effect, short };
 }
 const costLine = c => c.costs.length ? 'But you lose ' + c.costs.join(' and ') + '.' : '';
 function callCost(kind, o, d, full){
@@ -4070,16 +4285,17 @@ function humanClaim(o, d, from){
   if (coachRec) actions.forEach(a => { a.rec = rec ? (a.value && a.value.type === rec.type) : (!o.ron && a.kind === 'pass'); });
   let msg, callout = null;
   if (lvl === 'guided'){
-    actions.forEach(a => { if (a.kind !== 'pass') a.why = callCost(a.value.type, o, d, true); else a.why = 'Pass: skip it and keep playing.'; });
+    actions.forEach(a => { if (a.kind !== 'pass'){ a.why = callCost(a.value.type, o, d, true); a.sub = buttonSub(callParts(a.value.type, o, d, true), a.sub); } });
     msg = o.ron ? `${who} threw away <em>${aName(d.t)}</em>. It finishes your hand!` : `${who} threw away <em>${aName(d.t)}</em>.` + (coachRec ? (rec ? ' Tip: take it!' : ' Tip: press Pass.') : '');
   } else {
-    actions.forEach(a => { if (a.kind !== 'pass') a.why = costLine(callParts(a.value.type, o, d, false)); });
+    actions.forEach(a => { if (a.kind !== 'pass'){ a.why = costLine(callParts(a.value.type, o, d, false)); a.sub = buttonSub(callParts(a.value.type, o, d, false), a.sub); } });
     msg = `${who} threw away <em>${aName(d.t)}</em>.`;
   }
+  const head = { t: d.t, text: `${who} threw away`, name: tName(d.t) };
   // the first time each button appears, a note says what it does, and that Pass skips
   if (S.mode !== 'tut' && lvl !== 'expert' && settings.coach > 0) callout = firstButtons(actions);
   if (S.mode === 'tut'){
-    actions = actions.filter(a => a.kind === 'pung'); actions.forEach(a => a.rec = true);
+    actions = actions.filter(a => a.kind === 'pung'); actions.forEach(a => { a.rec = true; a.sub = (a.sub || []).slice(0, 1); }); // the first hand keeps bonus talk out of the way
     profile.seenBtn = Object.assign(profile.seenBtn || {}, { pung: true, win: true });
     msg = `${who} threw away <em>${aName(d.t)}</em>.`;
     callout = { at:'actions', text:`${who} threw away a Red Dragon, and you have two! Press <b>Pung</b> to take it and make 3 of a kind.` };
@@ -4087,7 +4303,14 @@ function humanClaim(o, d, from){
   }
   if (lvl !== 'expert') snd('chance');
   haptic(6);
-  return askClaim({ mode:'claim', level:lvl, actions, coach: msg, rec, moment: lvl === 'guided', callout }, o, d);
+  return askClaim({ mode:'claim', level:lvl, actions, coach: msg, head, rec, moment: lvl === 'guided', callout }, o, d);
+}
+/* the small lines inside a take button: how close it brings you, and any bonus it costs */
+function buttonSub(c, base){
+  const out = (base || []).slice();
+  if (c.short) out.push(c.short);
+  if (c.costs.length) out.push('Loses ' + c.costs.map(x => x.replace(/^the /, '').replace(/^your (all-\w+) hand$/, '$1 hand')).join(', '));
+  return out;
 }
 /* the first time a button appears, one note says what it does and how to skip it. Shown once per button, ever. */
 const BTN_NOTE = {
@@ -4118,7 +4341,8 @@ async function askClaim(ui, o, d){
 function pickChow(starts, d){
   const me = S.players[0], need = new Set(); starts.forEach(s => [s, s + 1, s + 2].forEach(t => { if (t !== d.t) need.add(t); }));
   return waitHuman({ mode:'chowpick', starts: starts.slice(), picked: [], tile: d.t, need,
-    actions: starts.map(st => ({ label: `${st % 9 + 1}-${st % 9 + 2}-${st % 9 + 3}`, kind:'chow', value: st })).concat([{ label:'Back', kind:'pass', key:'escape', value:null }]),
+    head: { t: d.t, text: 'Make which run?', name: tName(d.t) },
+    actions: starts.map(st => ({ label: `${st % 9 + 1}-${st % 9 + 2}-${st % 9 + 3}`, kind:'chow', value: st, tiles: [st, st + 1, st + 2] })).concat([{ label:'Back', kind:'pass', key:'escape', value:null }]),
     coach: `You can make more than one run. Pick one below, or tap the two tiles you want to use.` });
 }
 function chowTap(id){
@@ -4143,8 +4367,8 @@ function expertWindow(from, d){
       if (done) return;
       if (!legal){ say(`You can't use the ${tName(d.t)} right now.`, 1600); return; }
       clearTimeout(timer); S.claimWin = null;
-      const actions = claimActions(o, d); actions.forEach(a => { if (a.kind !== 'pass') a.why = costLine(callParts(a.value.type, o, d, false)); });
-      try { const v = await askClaim({ mode:'claim', level:'standard', actions, coach:`${S.players[from].name} threw away <em>${aName(d.t)}</em>.` }, o, d); finish(v || null); } catch(e){ if (e === ABORT) rej(ABORT); }
+      const actions = claimActions(o, d); actions.forEach(a => { if (a.kind !== 'pass'){ a.why = costLine(callParts(a.value.type, o, d, false)); a.sub = buttonSub(callParts(a.value.type, o, d, false), a.sub); } });
+      try { const v = await askClaim({ mode:'claim', level:'standard', actions, head: { t: d.t, text: `${S.players[from].name} threw away`, name: tName(d.t) }, coach:`${S.players[from].name} threw away <em>${aName(d.t)}</em>.` }, o, d); finish(v || null); } catch(e){ if (e === ABORT) rej(ABORT); }
     } };
     render();
     timer = setTimeout(() => finish(null), pace().window);
@@ -4225,6 +4449,17 @@ function hint(){
 }
 
 /* ---------------- the guided first hand ---------------- */
+/* the guided popups wait until every tile of the deal has landed, so nothing is explained while tiles are still flying */
+async function settled(max = 6000){
+  const my = token, t0 = Date.now();
+  while (Date.now() - t0 < max){
+    if (my !== token) throw ABORT;
+    if (!S || autotest) return;
+    const busy = (V.dealing && V.dealing()) || (V.flying && S.players[0].hand.some(x => V.flying(x.id)));
+    if (!busy) return;
+    await new Promise(r => setTimeout(r, 120));
+  }
+}
 function tutSay(text, at){
   return new Promise((res, rej) => {
     const my = token;
@@ -4234,6 +4469,7 @@ function tutSay(text, at){
 }
 async function tutIntro(){
   if (S.tutStep) return; S.tutStep = 1;
+  await settled();
   await tutSay('These 13 tiles are your hand. Remember: you win with 4 sets and 1 pair.', 'rack');
   await tutSay('Good start! You already have two Chows: 1-2-3 of Characters and 4-5-6 of Dots.', 'rack');
 }
@@ -4355,7 +4591,45 @@ async function finishHand(w){
     closeOverlay();
     return 'next';
   }
-  return resultSlip(w, parts, x);
+  let r = await resultSlip(w, parts, x);
+  // asked once, on its own card, after the first real hand: how much help the player wants
+  if (!autotest && S.mode === 'play' && !profile.kind) await askKind();
+  if (r === 'final') r = await finalStandings(x);
+  return r;
+}
+function askKind(){
+  return new Promise((res, rej) => {
+    const my = token;
+    const root = setOverlay(`<div class="first"><div class="paper" role="dialog" aria-label="How much help do you want?">
+      <h2>How much help do you want?</h2><p>You can change this any time in Settings.</p>
+      <div class="fb">${KINDS.map((k, i) => `<button class="tbtn ${i === 0 ? 'prime' : ''}" data-kind="${k.id}"><b>${k.name}</b><small>${k.line}</small></button>`).join('')}</div></div></div>`);
+    root.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { snd('pick'); setKind(b.dataset.kind); closeOverlay(); if (my !== token) rej(ABORT); else res(); });
+    setTimeout(() => { const b = root.querySelector('.prime'); if (b) b.focus({ preventScroll: true }); }, 0);
+  });
+}
+/* the end of a game: the places on a podium, the rank you are working toward, today's quests, and what next */
+function finalStandings(x){
+  return new Promise((res, rej) => {
+    const my = token, order = x.order, place = x.place, ri = rankInfo(), up = S.rank0 != null && ri.i > S.rank0;
+    const headline = ['', 'You won the game!', '2nd place. So close!', '3rd place. Good game!', '4th place. You\'ll get them next time!'][place];
+    const sub = place === 1 ? 'You finished with the most points.' : `${S.players[order[0].i].name} finished with the most points.`;
+    const score = o => o.score != null ? o.score : o.p.score;
+    const pod = [1, 0, 2].map(k => { const o = order[k]; return `<div class="pd p${k + 1} ${o.i === 0 ? 'me' : ''}"><span class="pn"><i style="background:${SEAT[o.i].lac}"></i>${S.players[o.i].name}</span><b>${score(o)}</b><div class="pb">${k + 1}</div></div>`; }).join('');
+    const o4 = order[3], qs = todaysQuests();
+    const html = `<div class="overlay finalwrap"><div class="final paper" role="dialog" aria-label="Final results">
+      <p class="eyebrow">Final results · ${S.totalHands} hands</p><h2>${headline}</h2><p class="fsub">${sub}</p>
+      <div class="podium">${pod}</div>
+      <div class="p4 ${o4.i === 0 ? 'me' : ''}">4th place: <i style="background:${SEAT[o4.i].lac}"></i>${S.players[o4.i].name}, ${score(o4)} points</div>
+      <div class="frank"><span class="rseal">${ri.seal}</span><div><div class="rname">Rank: ${ri.name}<em>+${S.matchXp} XP this game</em></div><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'You reached the top rank.'}</small></div></div>
+      ${up ? `<div class="rankup"><span>${ri.seal}</span>New rank: ${ri.name}!</div>` : ''}
+      <div class="fq"><b>Today's quests</b>${qs.map(q => `<span class="${profile.quests.done[q.id] ? 'done' : ''}"><i></i>${q.text}</span>`).join('')}</div>
+      <div class="fbtns"><button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">Play again</button></div>
+    </div></div>`;
+    const root = setOverlay(html);
+    snd(place === 1 ? 'bigwin' : 'place'); if (place === 1) paintWin(1400);
+    root.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { snd('pick'); const v = b.dataset.r; leave(root, 200); if (my !== token) rej(ABORT); else res(v); });
+    setTimeout(() => { const b = root.querySelector('.prime'); if (b) b.focus({ preventScroll: true }); }, 0);
+  });
 }
 
 /* "a 6 of Dots", "an 8 of Bamboo", "an East Wind" */
@@ -4416,26 +4690,31 @@ function resultSlip(w, parts, x){
   const ri = rankInfo();
   const rank = net ? '' : `<div class="rank"><span class="rseal">${ri.seal}</span><div><div class="rname">Rank: ${ri.name}<small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'Top rank'}</small></div><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div></div><span class="rgain">+${w.gain} XP</span></div>`;
   let stand = '';
-  if (x.last && S.totalHands > 1) stand = `<div class="stand"><div class="sth">${['', '1st place', '2nd place', '3rd place', '4th place'][x.place]}</div>${x.order.map((o, k) => { const i = o.i, sc = o.score != null ? o.score : o.p.score; return `<div class="${i === 0 ? 'me' : ''}"><span>${k + 1}</span><span><i style="background:${SEAT[i].lac}"></i>${S.players[i].name}</span><b>${sc}</b></div>`; }).join('')}</div>`;
+  if (net && x.last && S.totalHands > 1) stand = `<div class="stand"><div class="sth">${['', '1st place', '2nd place', '3rd place', '4th place'][x.place]}</div>${x.order.map((o, k) => { const i = o.i, sc = o.score != null ? o.score : o.p.score; return `<div class="${i === 0 ? 'me' : ''}"><span>${k + 1}</span><span><i style="background:${SEAT[i].lac}"></i>${S.players[i].name}</span><b>${sc}</b></div>`; }).join('')}</div>`;
   const allNews = (x.dailyLine ? [x.dailyLine] : []).concat(w.news), stampN = allNews.filter(n => /^New stamp in your Collection/.test(n)).length;
-  // v10: several stamps at once read as one line, and the list never runs past three lines
+  // several stamps at once read as one card, and there are never more than three cards
   const newsL = stampN > 1 ? [`${stampN} new stamps in your Collection.`].concat(allNews.filter(n => !/^New stamp in your Collection/.test(n))) : allNews;
-  const news = newsL.slice(0, 3).map(n => `<div>${n}</div>`).join('') + (newsL.length > 3 ? `<div class="more">and ${newsL.length - 3} more in your Collection</div>` : '');
+  const icon = n => /stamp/i.test(n) ? '印' : /^Quest|goal|challenge/i.test(n) ? '✓' : /rank/i.test(n) ? '★' : /table|tile backs|rack|lamp/i.test(n) ? '◆' : /days in a row/.test(n) ? '日' : '•';
+  const news = newsL.slice(0, 3).map((n, k) => `<div class="rw" style="--i:${k}"><i>${icon(n)}</i><span>${n}</span></div>`).join('') + (newsL.length > 3 ? `<div class="more">And ${newsL.length - 3} more in your Collection.</div>` : '');
   let btns;
-  const onl = net && NET.online;
+  const onl = net && NET.online, toFinal = !net && x.last && S.totalHands > 1 && S.mode === 'play';
   if (onl && x.last) btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="online">Play again</button>`;
   else if (net) btns = `<span class="nwait" id="nWait"></span><button class="tbtn prime big" data-r="next">${x.last ? 'Back to the table' : 'Next hand'}</button>`;
-  else if (S.mode === 'play' && !profile.kind) btns = `<div class="kinds"><div class="kq">How much help do you want?</div>${KINDS.map((k, i) => `<button class="tbtn kind ${i === 0 ? 'prime' : ''}" data-kind="${k.id}"><b>${k.name}</b><small>${k.line}</small></button>`).join('')}</div>`;
   else if (S.mode === 'tut') btns = `<button class="tbtn prime big" data-r="again">Play a real game</button>`;
+  else if (toFinal) btns = `<button class="tbtn prime big" data-r="final">See final results</button>`;
   else if (!x.last) btns = `<button class="tbtn prime big" data-r="next">Next hand</button>`;
-  else btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">${S.mode === 'daily' || S.mode === 'weekly' ? 'Play again' : S.totalHands > 1 ? 'New game' : 'Another hand'}</button>`;
+  else btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">${S.mode === 'daily' || S.mode === 'weekly' ? 'Play again' : 'Another hand'}</button>`;
   if (S.mode === 'daily') btns = `<button class="tbtn" data-share>Share card</button>` + btns;
-  const tutLine = S.mode === 'tut' && mine ? '<div class="news"><div>You won your first hand! Next, play a real game against three computer players.</div></div>' : '';
+  const tutLine = S.mode === 'tut' && mine ? '<div class="rw"><i>★</i><span>You won your first hand! Next, play a real game against three computer players.</span></div>' : '';
   const near = x.near != null ? x.near : nearMiss(w);
+  const my = w.pay[0], payTxt = (my > 0 ? '+' : '') + my;
+  // the outcome comes first: the title, one plain sentence, and your points in big type.
+  // Left: your hand and how it scored. Right: the hand's value, everyone's points, and what you earned.
+  const colA = win ? `<div class="sca">${handRow}<div class="lines">${scoring.map(l => l.html).join('')}</div></div>` : '';
+  const colB = `<div class="scb">${tot}${pays}${fed}${near}${stand}${news || tutLine ? `<div class="news">${news}${tutLine}</div>` : ''}</div>`;
   const html = `<div class="slipwrap"><div class="slip paper ${mine ? 'mine' : ''}" role="dialog" aria-label="${title}">
-    <div class="shead"><span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span><div><h2>${title}</h2><p class="lead">${lead}</p></div>${mine ? `<b class="bigpay" id="rPay">+0</b>` : ''}</div>
-    <div class="sbody">${near}${win ? `<div class="lines">${handRow}${scoring.map(l => l.html).join('')}${tot}</div>` : ''}
-    ${pays}${fed}${stand}${news ? `<div class="news">${news}</div>` : ''}${tutLine}</div>
+    <div class="shead"><span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span><div class="sht"><h2>${title}</h2><p class="lead">${lead}</p></div><div class="bigpay ${mine ? '' : 'land'} ${my < 0 ? 'neg' : my === 0 ? 'zero' : ''}"><b id="rPay">${mine ? '+0' : payTxt}</b><small>your points</small></div></div>
+    <div class="sbody ${colA ? '' : 'one'}">${colA}${colB}</div>
     <div class="sfoot">${onl && x.last ? '<div class="nrated" id="nRated" hidden></div>' : ''}${rank}<div class="sbtns">${btns}</div></div></div></div>`;
   return new Promise((res, rej) => {
     const my = token, root = setOverlay(html);
@@ -4445,7 +4724,7 @@ function resultSlip(w, parts, x){
     const finish = () => {
       if (done) return; done = true;
       slip.querySelectorAll('.wait').forEach(e => e.classList.remove('wait'));
-      if (win){ const bp = slip.querySelector('#rPay'); if (bp){ bp.textContent = '+' + w.pay[0]; bp.classList.add('land'); } S.revealN = parts.groups.length; S.revealFast = true; render(); }
+      if (win){ const bp = slip.querySelector('#rPay'); if (bp && mine){ bp.textContent = '+' + w.pay[0]; bp.parentNode.classList.add('land'); } S.revealN = parts.groups.length; S.revealFast = true; render(); }
     };
     const go = v => { alive = false; leave(root, 200); if (my !== token) rej(ABORT); else res(v); };
     slip.addEventListener('click', e => {
@@ -4476,10 +4755,10 @@ function resultSlip(w, parts, x){
       if (!ok()) return;
       // the total appears only once every line is in, already showing its value: it never reads 0
       if (totEl) totEl.classList.remove('wait');
-      const bp = slip.querySelector('#rPay');
-      if (bp) bp.classList.add('counting');
+      const bp = mine ? slip.querySelector('#rPay') : null;
+      if (bp) bp.parentNode.classList.add('counting');
       for (let k = 1; k <= 12 && ok(); k++){ if (bp) bp.textContent = '+' + Math.round(w.pay[0] * k / 12 / 10) * 10; if (bp && k % 3 === 0) snd('tick'); await wait(36); }
-      if (bp && ok()){ bp.classList.add('land'); snd('place'); }
+      if (bp && ok()){ bp.parentNode.classList.add('land'); snd('place'); }
       if (ok()){ finish(); if (mine && x.big) paintWin(1700); }
     })();
   });
@@ -4613,23 +4892,27 @@ function render(){
   const one = (x, extra) => `<button class="tile ${extra}" data-id="${x.id}" role="option" tabindex="${canDiscard || ui.mode === 'chowpick' ? 0 : -1}" aria-label="${tName(x.t)}" aria-selected="${S.selected === x.id}"></button>`;
   hand.innerHTML = S.turn === -1 ? '' : ord.ids.map((id, i) => one(byId.get(id), i >= ord.ids.length - ord.loose ? 'drawn' : '')).join('');
   if (focusedId){ const f = hand.querySelector(`[data-id="${focusedId}"]`); if (f) f.focus(); }
-  // calls: a quiet row at the table edge. Pass and every call are the same size; nothing is chosen for you
+  // the action bar: the tile on offer, then one button per choice. Each button shows the set it makes and,
+  // in small type, what it does for you; nothing else is printed above it, so nothing stacks up
   const acts = ui.actions || [], lvl = ui.level || callLevel(), showRec = (lvl === 'guided' && settings.coach === 2) || S.showRec || S.mode === 'tut';
-  const whys = acts.filter(a => a.why && (a.kind !== 'pass' || acts.length === 1)), distinct = new Set(whys.map(a => a.why)), why = (distinct.size > 1 && lvl !== 'guided' ? whys.map(a => `<div>${a.label}: ${a.why.replace(/^./, m => m.toLowerCase())}</div>`) : [...distinct].map(w => `<div>${w}</div>`)).join('');
-  const noteUp = !!(S.callout && S.callout.at === 'actions'); // a note above the buttons already explains them
-  const key = acts.map(a => a.label + (a.why || '')).join('|') + showRec + lvl + ui.mode + noteUp;
+  const head = acts.length && ui.head ? ui.head : null;
+  const key = acts.map(a => a.label + (a.sub || []).join() + (a.tiles || []).join() + (showRec && a.rec)).join('|') + lvl + ui.mode + (head ? head.t + head.text : '');
   const box = $('#actions');
   if (box._k !== key){
     box._k = key;
     box.className = 'lv-' + lvl + (ui.mode === 'claim' ? ' claim' : '');
     // the old row fades where it stood; the new buttons rise in one after another, 30 ms apart
     [...box.children].forEach(c => { if (c.classList.contains('leaving')) return; c.classList.add('actout'); leave(c, 150); });
-    if (acts.length) box.insertAdjacentHTML('beforeend', (why && ui.mode === 'claim' && !noteUp ? `<div class="whyline">${why}</div>` : '') + `<div class="calls">${acts.map((a, i) => `<button class="call k-${a.kind} ${showRec && a.rec ? 'rec' : ''}" data-act="${i}" style="--i:${i}"><span class="lb">${a.label}</span>${a.key && a.key.length === 1 && a.key !== ' ' ? `<kbd>${a.key.toUpperCase()}</kbd>` : a.key === ' ' ? '<kbd>Space</kbd>' : ''}</button>`).join('')}</div>`);
+    const kb = a => a.key && a.key.length === 1 && a.key !== ' ' ? `<kbd>${a.key.toUpperCase()}</kbd>` : a.key === ' ' ? '<kbd>Space</kbd>' : '';
+    if (acts.length) box.insertAdjacentHTML('beforeend', `<div class="cbar">${head ? `<div class="offer">${tileHTML(head.t)}<span><small>${head.text}</small><b>${head.name}</b></span></div>` : ''}<div class="calls">${acts.map((a, i) =>
+      `<button class="call k-${a.kind} ${showRec && a.rec ? 'rec' : ''}" data-act="${i}" style="--i:${i}"><span class="lb">${a.label}${a.tiles ? `<span class="pv">${a.tiles.map(t => tileHTML(t)).join('')}</span>` : ''}</span>${(a.sub || []).map(x => `<small>${x}</small>`).join('')}${kb(a)}${showRec && a.rec ? '<i class="tipb">Tip</i>' : ''}</button>`).join('')}</div></div>`);
   }
+  document.body.classList.toggle('acting', acts.length > 0);
+  placeActions();
   document.body.classList.toggle('moment', !!ui.moment);
   document.body.classList.toggle('picking', ui.mode === 'chowpick');
   // one quiet line, and the tiles you are waiting for
-  let msg = S.say && S.say.until > Date.now() ? S.say.text : (ui.coach || '');
+  let msg = acts.length ? '' : S.say && S.say.until > Date.now() ? S.say.text : (ui.coach || '');
   // while the others play, name what was just thrown so the table is easy to follow
   if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `<i class="dot" style="background:${SEAT[S.lastDiscard.from].bright}"></i>${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
   swapFade($('#coach'), msg || '');
@@ -4637,18 +4920,45 @@ function render(){
   if (S.turn !== -1 && S.mode !== 'lesson'){
     if (me.hand.length % 3 === 1) S.waits = myWaits();
     const w = S.waits || [];
-    if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near">Win with</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
-    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim">${st + 1} tiles to win</span>`; }
+    if (V.dealing()) g = '';
+    else if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near ready">Ready! Win with</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
+    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim"><b>${st + 1}</b> tiles from winning</span>`; }
   }
   swapFade($('#ghosts'), g);
   $('#bSort').hidden = !manualRack();
   $('#bReact').hidden = S.mode !== 'net';
-  renderRecent(); placeTags();
+  renderRecent(); placeTags(); handPill();
   const tense = S.turn !== -1 && (S.wasReady || S.wall.length < 16) ? 1 : 0;
   if (tense !== tenseNow){ tenseNow = tense; setTension(tense); }
   V.sync();
   placeCallout();
   if (S.mode === 'net'){ NET.push(); drawTimer(); }
+}
+const cssPx = n => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)) || 0;
+/* the top edge of your own name plate on screen (it sits on the table just above the strip) */
+function plaqueTop(){ const q = S && S.mode !== 'lesson' ? V.plaqueXY(0) : null; return q ? q.y - 18 : innerHeight - cssPx('--handH') - cssPx('--stripH'); }
+/* the action bar lives in the strip between your name plate and your rack. On a narrow phone the strip is full,
+   so the bar sits just above the plate instead. Either way it never covers the plate. */
+function placeActions(){
+  const box = $('#actions'); if (!box) return;
+  const hh = cssPx('--handH'), sh = cssPx('--stripH');
+  if (innerWidth >= 720) box.style.bottom = (hh + 2) + 'px';
+  else box.style.bottom = Math.max(hh + sh + 6, innerHeight - plaqueTop() + 6) + 'px';
+}
+/* where the hand stands: which hand of the game, and how many tiles are left to draw */
+function handPill(){
+  const el = $('#hpill'); if (!el) return;
+  const on = S && S.turn !== -1 && S.mode !== 'lesson' && S.wall && !V.dealing();
+  if (!on){ if (!el.hidden) fadeHide(el); el._k = ''; return; }
+  const n = S.wall.length, many = S.totalHands > 1, k = n + ':' + S.handNo + ':' + S.totalHands;
+  if (el._k !== k){
+    el._k = k;
+    el.innerHTML = `${many ? `<span><b>Hand ${S.handNo + 1}</b> of ${S.totalHands}</span><i></i>` : ''}<span><b>${n}</b> <span class="tw">${n === 1 ? 'tile' : 'tiles'} </span>left</span><u style="--f:${Math.max(0, Math.min(1, n / 90)).toFixed(3)}"></u>`;
+    el.classList.toggle('low', n < 20);
+  }
+  fadeShow(el);
+  // the plate of the player across sits at the top middle on some screens: then the pill moves beside the menu button
+  const q = V.plaqueXY(2); el.classList.toggle('side', innerWidth < 560 || (!!q && q.y < 62));
 }
 function placeCallout(){
   const el = $('#callout'), c = S && S.callout;
@@ -4660,7 +4970,7 @@ function placeCallout(){
   let x = innerWidth / 2, bottom = hh + sh + 14;
   if (c.at === 'tile' && innerWidth >= 720){ const p = V.handXY(c.id); if (p){ x = p.x; bottom = innerHeight - p.y + 12; } }
   else if (c.at === 'tile') bottom = hh + sh + 6;
-  else if (c.at === 'actions') bottom = hh + sh + 92;
+  else if (c.at === 'actions'){ const bar = $('#actions .cbar:not(.actout)') || $('#actions .cbar'), top = Math.min(bar ? bar.getBoundingClientRect().top : innerHeight - hh - sh, plaqueTop()); bottom = innerHeight - top + 10; }
   else if (c.at === 'ghosts'){ x = Math.min(innerWidth / 2, 190); bottom = hh + sh + 8; }
   else if (c.at === 'rack') bottom = hh + sh * .5;
   const w = Math.min(320, innerWidth - 24); x = Math.max(12 + w / 2, Math.min(innerWidth - 12 - w / 2, x));
@@ -4729,7 +5039,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && (overlayEl('.book') || overlayEl('.menu'))){ closeBook(); return; }
+  if (e.key === 'Escape' && (overlayEl('.book') || overlayEl('.menu') || overlayEl('.lobby:not(.qroom)'))){ closeBook(); return; }
   if (!S || $('#screen-game').hidden || overlayOpen()) return;
   if (e.target.closest && e.target.closest('input')) return;
   const k = e.key.toLowerCase();
@@ -4759,6 +5069,13 @@ document.addEventListener('keydown', e => {
 $('#hand').addEventListener('focusin', e => { const t = e.target.closest('.tile'); V.setFocus(t ? +t.dataset.id : null); });
 $('#hand').addEventListener('focusout', () => V.setFocus(null));
 $('#bHint').onclick = hint;
+/* tap the helper chip to hear what it means */
+$('#ghosts').addEventListener('click', () => {
+  if (!S || S.turn === -1) return;
+  const w = S.waits || [];
+  if (w.length && S.wasReady) say('You are 1 tile from winning. Any of these tiles would finish your hand. The number on each says how many copies are still hidden.', 5200);
+  else { const st = stepsToWin(); if (st > 0) say(`You need ${st + 1} more good tiles to finish your hand. Keep tiles that make sets, and throw away the rest.`, 5200); }
+});
 const PACE_NAME = { relaxed:'Relaxed', normal:'Normal', fast:'Fast' };
 $('#bPace').onclick = () => { const o = ['relaxed', 'normal', 'fast']; settings.pace = o[(o.indexOf(settings.pace) + 1) % 3]; save(); snd('pick'); if (S){ say(`Game speed: ${PACE_NAME[settings.pace]}.`, 1400); render(); } };
 $('#bView').onclick = () => onTableView(!V.tableView);
@@ -4860,7 +5177,7 @@ function showScreen(name){
   document.body.classList.toggle('athome', name === 'home');
   if (name !== screenNow){ screenNow = name; V.setMode(name); }
 }
-function goHome(keepTable){ if (!keepTable && NET.active()) NET.leave(); token++; S = null; LS = null; $('#lesson').hidden = true; document.body.classList.remove('inlesson', 'picking'); hideInfo(); tenseNow = -1; setTension(0); closeOverlay(); [...$('#strokes').children].forEach(c => leave(c, 200)); document.body.classList.remove('moment'); renderHome(); showScreen('home'); }
+function goHome(keepTable){ if (!keepTable && NET.active()) NET.leave(); token++; S = null; LS = null; $('#lesson').hidden = true; document.body.classList.remove('inlesson', 'picking'); hideInfo(); tenseNow = -1; setTension(0); closeOverlay(); [...$('#strokes').children].forEach(c => leave(c, 200)); document.body.classList.remove('moment', 'acting'); renderHome(); showScreen('home'); }
 
 const LENGTHS = [[1, 'One hand', 'One hand'], [4, 'Four hands', 'Four hands'], [16, 'Sixteen hands', 'Sixteen hands, a full game']];
 /* the title screen: the name, one big Play, three small round buttons, and sound in the corner */
@@ -4879,24 +5196,37 @@ function renderHome(quiet, delay = 0){
         <button class="ibl" id="hFriends"><span class="ib ${atTable ? 'lit' : ''}">${ICON.friends}</span>${atTable ? 'Your table' : 'Friends'}</button>
         <button class="ibl" id="hSet"><span class="ib">${ICON.gear}</span>Settings</button>
       </div>
+      ${homeCards()}
       ${profile.hands > 0 ? todayStrip() : ''}
     </div>`;
   audioButtons($('#screen-home [data-audio]'));
   const hs = $('#screen-home'); hs.classList.remove('home-in'); hs.style.setProperty('--d', delay + 'ms');
   if (!quiet){ void hs.offsetWidth; hs.classList.add('home-in'); }
   // the very first Play starts the short lesson (it has a Skip button), then the guided first hand
-  $('#hPlay').onclick = () => { arm(); if (!profile.asked && !profile.tut){ firstPlay(); startLesson(true); return; } firstPlay(); playOrResume(); };
+  $('#hPlay').onclick = () => { arm(); if (!profile.tut){ firstPlay(); if (!profile.lessonDone) startLesson(true); else startGame('tut'); return; } firstPlay(); playOrResume(); };
   $('#hHow').onclick = () => { arm(); profile.asked = true; save(); startLesson(!profile.tut); };
   $('#hFriends').onclick = () => { arm(); openFriends(); };
   if ($('#hOnline')) $('#hOnline').onclick = () => { arm(); openOnline(); };
   $('#hSet').onclick = () => openBook('settings');
+  $('#hDaily').onclick = () => { arm(); if (!profile.tut){ $('#hPlay').click(); return; } startGame('daily'); };
+  $('#hBook').onclick = () => openBook('hands');
+  $('#hRank').onclick = () => openBook('today');
   pressSounds(hs);
   // Enter and Space on the title screen press Play (no focus ring until the keyboard is used)
+}
+/* three cards under Play: the Daily Hand, the Collection, and your rank, so none of them hides in the pause menu */
+function homeCards(){
+  const db = profile.daily[dayKey()], ri = rankInfo();
+  return `<div class="hcards" style="--i:4">
+    <button class="hc" id="hDaily">${db === undefined ? '<i class="hnew">New</i>' : ''}<b>Daily Hand</b><small>${db === undefined ? 'Same tiles for everyone today' : `Your best today: ${db > 0 ? '+' : ''}${db}`}</small></button>
+    <button class="hc" id="hBook"><b>Collection</b><small>${stampCount()} of ${COLLECTION.length} bonuses stamped</small></button>
+    <button class="hc" id="hRank"><b>Rank: ${ri.name}</b><span class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></span><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'The top rank'}</small></button>
+  </div>`;
 }
 /* the first Play needs no questions: a new player gets the gentle table, and is asked what they know after the first hand */
 function firstPlay(){
   if (profile.asked) return;
-  profile.asked = true; profile.tut = true;
+  profile.asked = true; // the guide counts as done only when the guided hand is finished or skipped, so a reload never loses it
   if (!profile.kind){ Object.assign(settings, KINDS[0].set); profile.intro = Math.max(1, profile.intro || 1); V.resize(); V.setHelpers(settings.helpers); }
   save();
 }
@@ -4916,7 +5246,7 @@ function openMenu(){
     ${inGame ? `<button class="gb big red" data-m="close">${ICON.play}Resume</button>` : `<button class="gb gold" data-m="daily">Daily Hand <small style="font:400 15px/1 var(--body);opacity:.8">${db !== undefined ? `your best today: ${db > 0 ? '+' : ''}${db}` : 'same tiles for everyone today'}</small></button>`}
     <div class="row2"><button class="gb" data-m="settings">${ICON.gear}Settings</button><button class="gb" data-m="rules">${ICON.help}Rules</button></div>
     <button class="gb" data-m="book">Collection <small style="font:400 15px/1 var(--body);opacity:.7">${stampCount()}/${COLLECTION.length}</small></button>
-    ${inGame ? `<div class="row2">${S.mode === 'play' ? '<button class="gb" data-m="new">New game</button>' : S.mode === 'tut' ? '<button class="gb" data-m="skip">Skip guide</button>' : ''}<button class="gb dark" data-m="home" ${S.mode === 'play' || S.mode === 'tut' ? '' : 'style="grid-column:1/-1"'}>${net ? 'Leave table' : 'Quit to home'}</button></div>` : '<button class="gb dark" data-m="close">Close</button>'}
+    ${inGame ? `<div class="row2">${S.mode === 'play' ? '<button class="gb" data-m="new">New game</button>' : S.mode === 'tut' ? '<button class="gb" data-m="skip">Skip guide</button>' : ''}<button class="gb" data-m="home" ${S.mode === 'play' || S.mode === 'tut' ? '' : 'style="grid-column:1/-1"'}>${net ? 'Leave table' : 'Quit to home'}</button></div>` : '<button class="gb dark" data-m="close">Close</button>'}
   </div></div>`);
   pressSounds(root);
   root.addEventListener('click', e => {
@@ -4928,9 +5258,19 @@ function openMenu(){
     else if (m === 'daily'){ closeOverlay(); arm(); startGame('daily'); }
     else if (m === 'new'){ closeOverlay(); startGame('play'); }
     else if (m === 'skip'){ profile.tut = true; save(); goHome(); }
-    else if (m === 'home') goHome();
+    else if (m === 'home') confirmQuit(root);
+    else if (m === 'quit') goHome();
+    else if (m === 'stay') closeBook();
   });
   setTimeout(() => { const f = root.querySelector('.gb'); if (f) f.focus({ preventScroll:true }); }, 0);
+}
+/* quitting asks first, and says what happens to the game */
+function confirmQuit(root){
+  const m = root.querySelector('.menu'); if (!m || !S) return goHome();
+  const net = S.mode === 'net';
+  const what = net ? 'You will leave the table, and the game goes on without you.' : S.mode === 'play' ? 'Your game is saved. Press Continue on the home screen to carry on later.' : S.mode === 'tut' ? 'You can start the guided hand again from the home screen.' : 'This hand will end, and you will go back to the home screen.';
+  m.innerHTML = `<h2>${net ? 'Leave the table?' : 'Quit this game?'}</h2><p class="mq">${what}</p><button class="gb big red" data-m="stay">Keep playing</button><button class="gb" data-m="quit">${net ? 'Leave' : 'Quit'}</button>`;
+  m.querySelector('[data-m="stay"]').focus({ preventScroll: true });
 }
 function openBook(tab){
   if (tab === 'menu') return openMenu();
@@ -4941,7 +5281,7 @@ function openBook(tab){
   const root = setOverlay(`<div class="overlay"><div class="book paper ${bookTab === 'settings' ? 'narrow' : ''}" role="dialog" aria-modal="true" aria-label="${single || 'Collection'}">
     <div class="phead"><h2>${single || 'Collection'}</h2><button class="ib" data-close aria-label="Close">${ICON.close}</button></div>
     ${single ? '' : `<div class="tabs" role="tablist">${TABS.map(([id, n]) => `<button role="tab" data-tab="${id}" aria-selected="${id === bookTab}" class="${id === bookTab ? 'on' : ''}">${n}</button>`).join('')}</div>`}
-    <div class="bbody" id="bbody"></div>
+    <div class="bbody" id="bbody"></div><div class="bnav" id="bnav" hidden></div>
   </div></div>`);
   const bk = root.querySelector('.book');
   const tb = bk.querySelector('.tabs');
@@ -4952,7 +5292,7 @@ function openBook(tab){
   drawTab(); bk.querySelector('[data-close]').focus({ preventScroll:true });
 }
 function drawTab(){
-  const el = $('#bbody'); if (!el) return; el.scrollTop = 0;
+  const el = $('#bbody'); if (!el) return; el.scrollTop = 0; const nv0 = $('#bnav'); if (nv0) nv0.hidden = bookTab !== 'rules';
   if (bookTab === 'hands'){
     el.innerHTML = `<p class="blead">Every way a hand can score extra. Win a hand with one to stamp it here.</p><div class="cards">${COLLECTION.map(c => {
       const d = profile.stamps[c.id];
@@ -4980,8 +5320,8 @@ function drawTab(){
   } else if (bookTab === 'rules'){
     const L = LESSONS[lessonIdx], last = lessonIdx === LESSONS.length - 1;
     const quiz = L.quiz ? `<div class="quiz"><div class="quiz-q">${L.quiz.q}</div><div class="quiz-opts">${L.quiz.opts.map((o, i) => `<button class="quiz-opt" data-q="${i}">${rowHTML(o[0])}</button>`).join('')}</div><div class="quiz-fb" id="qfb"></div></div>` : '';
-    el.innerHTML = `${lessonIdx === 0 && !S ? `<div class="tryrow"><button class="gb sm jade" id="sLesson">Play the lesson</button><button class="gb sm" id="sTut">Guided first hand</button></div>` : ''}<article class="page"><h2>${L.title}</h2>${L.body()}${quiz}</article>
-      <div class="booknav"><button class="gb sm" id="lPrev" ${lessonIdx === 0 ? 'disabled' : ''}>${ICON.back}Back</button><span class="pg">${lessonIdx + 1} / ${LESSONS.length}</span><button class="gb sm red" id="lNext" ${last ? 'disabled' : ''}>Next</button></div>`;
+    el.innerHTML = `${lessonIdx === 0 && !S ? `<div class="tryrow"><button class="gb sm jade" id="sLesson">Play the lesson</button><button class="gb sm" id="sTut">Guided first hand</button></div>` : ''}<article class="page"><h2>${L.title}</h2>${L.body()}${quiz}</article>`;
+    const nv = $('#bnav'); if (nv){ nv.hidden = false; nv.innerHTML = `<div class="booknav"><button class="gb sm" id="lPrev" ${lessonIdx === 0 ? 'disabled' : ''}>${ICON.back}Back</button><span class="pg">${lessonIdx + 1} / ${LESSONS.length}</span><button class="gb sm red" id="lNext" ${last ? 'disabled' : ''}>Next</button></div>`; }
     const sl1 = $('#sLesson'); if (sl1) sl1.onclick = () => { closeOverlay(); arm(); startLesson(); };
     const st1 = $('#sTut'); if (st1) st1.onclick = () => { closeOverlay(); arm(); startGame('tut'); };
     $('#lPrev').onclick = () => { if (lessonIdx > 0){ lessonIdx--; drawTab(); } };
@@ -5062,6 +5402,7 @@ function setKind(id){
 async function introIdea(){
   if (S.mode !== 'play' || S.introShown || !(profile.intro >= 1 && profile.intro <= 3)) return;
   S.introShown = true;
+  await settled();
   if (profile.intro === 1) await tutSay('This is a real game, so everyone can take thrown tiles now. When you can use a tile someone throws away, buttons appear. Press <b>Pass</b> to skip it.', 'rack');
   else if (profile.intro === 2) await tutSay('Some hands score more. Every win is worth 10 points, and each bonus doubles it. Three Dragons, or using just one suit, are bonuses.', 'rack');
   else { if (settings.coach === 2){ settings.coach = 1; save(); } await tutSay('You know the basics now! The coach will give fewer tips. Press the light bulb any time for a hint.', 'rack'); }
@@ -5366,6 +5707,12 @@ function lessonCard(){
 function lessonStatus(text, done){ if (!LS) return; LS.status = text; if (done){ LS.done = true; snd('place'); } lessonCard(); fitLay(); }
 /* the card must never cover a tile: if the lowest edge of the card reaches the far edge of any tile on the cloth,
    every tile (and the gap a tile will drop into) moves toward the player until there is room. Only ever down. */
+/* on a screen with room, every lesson tile is laid out about a third bigger, so the dots and signs can be read */
+const lessonK = () => innerWidth >= 700 && innerHeight >= 560 ? 1.35 : 1;
+function scaleLay(){
+  const k = lessonK(); if (k === 1 || !S || !S.lay) return;
+  for (const L of S.lay.concat(LS && LS.def.hole ? [LS.def.hole] : [])){ if (L._k) continue; L._k = 1; L.x *= k; L.z = (L.z - LZ) * k + LZ; L.s = (L.s || 1) * k; }
+}
 function fitLay(){
   if (!LS || !S || !S.lay || !S.lay.length) return;
   const card = $('#lesson'); if (!card || card.hidden) return;
@@ -5379,7 +5726,7 @@ function lessonStep(def){
     const my = token;
     LS = { def, done: false, status: '', res: () => { if (my !== token) rej(ABORT); else res(); }, my };
     S.lay = []; S.selected = null; S.lastDiscard = null; S.newest = null; S.ui = {};
-    def.enter && def.enter();
+    def.enter && def.enter(); scaleLay();
     lessonCard(); render(); setTimeout(() => { if (LS && LS.def === def) fitLay(); }, 900); // after the camera settles
   });
 }
@@ -5467,7 +5814,7 @@ async function runLesson(){
     await lessonStep({ n: 6, title: 'Winds and Dragons', text: 'These tiles have no numbers. There are 4 Winds and 3 Dragons, and each one only matches copies of itself.',
       task: 'Find the tile in the row that matches the raised tile.',
       enter(){ this.targets = [28, 32]; this.k = 0; this.lay(); },
-      lay(){ const tg = this.targets[this.k], dz = this.shift || 0; S.lay = lessonRow(honors, 2.6 + dz).concat([{ id: lid(tg, 3), t: tg, x: 0, z: -.4 + LZ + dz, s: 1.3, lift: .5, held: true }]); render(); },
+      lay(){ const tg = this.targets[this.k], dz = this.shift || 0; S.lay = lessonRow(honors, 2.6).concat([{ id: lid(tg, 3), t: tg, x: 0, z: -.4 + LZ, s: 1.3, lift: .5, held: true }]); scaleLay(); if (dz) S.lay.forEach(L => L.z += dz); render(); },
       tap(L){
         if (LS.done) return;
         if (L.held){ lessonStatus(`The raised tile is the ${tName(L.t)}. Find the same tile in the row below it.`); return; }
@@ -5532,7 +5879,7 @@ async function runLesson(){
         const o = { ron: false, pung: false, kong: false, chows: [12] }; // the lesson table has no wall, so the run is offered by hand: 4, 5, 6 of Dots
         while (true){
           lessonStatus('Left threw away the 6 of Dots. You have the 4 and 5 of Dots, so press Chow to take it.');
-          const act = await waitHuman({ mode: 'claim', level: 'guided', actions: claimActions(o, d).map(a => Object.assign(a, { why: a.kind === 'chow' ? 'Chow: take the 6 to make 4-5-6 of Dots.' : a.kind === 'pass' ? 'Pass: skip it.' : '' })), coach: '' });
+          const act = await waitHuman({ mode: 'claim', level: 'guided', actions: claimActions(o, d).map(a => Object.assign(a, { sub: a.kind === 'chow' ? ['Makes 4-5-6 of Dots'] : a.sub })), head: { t: 14, text: 'Left threw away', name: tName(14) }, coach: '' });
           if (act && act.type === 'chow'){ makeMeld(0, { type: 'chow', start: act.start }, d); S.players[3].discards.pop(); S.lastDiscard = null; S.newest = null; snd('chow'); callStroke(0, 'chow'); render(); break; }
           lessonStatus('This time, take it: press Chow.'); await pause(1200); if (!alive()) return;
         }
@@ -5554,7 +5901,7 @@ async function runLesson(){
         const o = { ron: true, pung: false, kong: false, chows: [] };
         while (true){
           lessonStatus('Right threw away a Red Dragon. That\'s the tile you need! Press Win!');
-          const act = await waitHuman({ mode: 'claim', level: 'guided', actions: claimActions(o, d).map(a => Object.assign(a, { why: a.kind === 'win' ? 'Win: take it to finish your hand.' : 'Pass: skip it.' })), coach: '' });
+          const act = await waitHuman({ mode: 'claim', level: 'guided', actions: claimActions(o, d), head: { t: 31, text: 'Right threw away', name: tName(31) }, coach: '' });
           if (act && act.type === 'ron'){ S.players[1].discards.pop(); me.hand.push(d); S.order = sortTiles(me.hand.slice()).map(x => x.id); S.lastDiscard = null; S.newest = null; callStroke(0, 'win'); snd('win'); render(); break; }
           lessonStatus('Don\'t pass this time: that tile wins the game!'); await pause(1200); if (!alive()) return;
         }
@@ -6182,6 +6529,7 @@ function openFriends(code){
   root.querySelector('#fJoin').onclick = join;
   root.querySelector('#fCode').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
   root.querySelector('[data-close]').onclick = () => closeOverlay();
+  root.addEventListener('click', e => { if (e.target.classList.contains('overlay')) closeOverlay(); });
   setTimeout(() => { const f = root.querySelector(name ? (code ? '#fJoin' : '#fHost') : '#fName'); if (f) f.focus({ preventScroll: true }); }, 0);
 }
 NET.onLobby = t => { if (t && !t.started && !(S && S.mode === 'net')) renderLobby(t); };
@@ -6566,6 +6914,28 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   if ($('#screen-home') && !$('#screen-home').hidden && !overlayOpen() && (e.key === 'Enter' || e.key === ' ') && !(e.target.closest && e.target.closest('button, input'))){ const b = $('#hPlay'); if (b){ e.preventDefault(); b.click(); } }
 });
+
+/* inside a game site's frame, scrolling keys that the game does not use would scroll the site's page instead, and the game slides
+   out of view. They are stopped here, unless the focus is in a text field or in a panel that can itself scroll that way. */
+{
+  const KEYS = { ArrowUp: -1, ArrowDown: 1, PageUp: -1, PageDown: 1, Home: -1, End: 1, ' ': 1, ArrowLeft: 0, ArrowRight: 0 };
+  const canScroll = (el, dir) => {
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement){
+      const cs = getComputedStyle(el);
+      if (!/(auto|scroll)/.test(cs.overflowY) || el.scrollHeight <= el.clientHeight + 1) continue;
+      if (dir < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+    }
+    return false;
+  };
+  window.addEventListener('keydown', e => {
+    if (e.defaultPrevented || !(e.key in KEYS) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (e.key === ' ' && t && t.closest && t.closest('button, a, [role="option"], [tabindex]')) return; // Space presses the focused control: the browser does that, not a scroll
+    if (KEYS[e.key] && canScroll(t, KEYS[e.key] * (e.shiftKey && e.key === ' ' ? -1 : 1))) return;
+    e.preventDefault();
+  });
+}
 
 /* ---------------- boot ---------------- */
 (async () => {
