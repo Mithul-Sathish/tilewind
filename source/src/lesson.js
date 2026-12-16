@@ -35,6 +35,12 @@ function lessonCard(){
 function lessonStatus(text, done){ if (!LS) return; LS.status = text; if (done){ LS.done = true; snd('place'); } lessonCard(); fitLay(); }
 /* the card must never cover a tile: if the lowest edge of the card reaches the far edge of any tile on the cloth,
    every tile (and the gap a tile will drop into) moves toward the player until there is room. Only ever down. */
+/* on a screen with room, every lesson tile is laid out about a third bigger, so the dots and signs can be read */
+const lessonK = () => innerWidth >= 700 && innerHeight >= 560 ? 1.35 : 1;
+function scaleLay(){
+  const k = lessonK(); if (k === 1 || !S || !S.lay) return;
+  for (const L of S.lay.concat(LS && LS.def.hole ? [LS.def.hole] : [])){ if (L._k) continue; L._k = 1; L.x *= k; L.z = (L.z - LZ) * k + LZ; L.s = (L.s || 1) * k; }
+}
 function fitLay(){
   if (!LS || !S || !S.lay || !S.lay.length) return;
   const card = $('#lesson'); if (!card || card.hidden) return;
@@ -48,7 +54,7 @@ function lessonStep(def){
     const my = token;
     LS = { def, done: false, status: '', res: () => { if (my !== token) rej(ABORT); else res(); }, my };
     S.lay = []; S.selected = null; S.lastDiscard = null; S.newest = null; S.ui = {};
-    def.enter && def.enter();
+    def.enter && def.enter(); scaleLay();
     lessonCard(); render(); setTimeout(() => { if (LS && LS.def === def) fitLay(); }, 900); // after the camera settles
   });
 }
@@ -136,7 +142,7 @@ async function runLesson(){
     await lessonStep({ n: 6, title: 'Winds and Dragons', text: 'These tiles have no numbers. There are 4 Winds and 3 Dragons, and each one only matches copies of itself.',
       task: 'Find the tile in the row that matches the raised tile.',
       enter(){ this.targets = [28, 32]; this.k = 0; this.lay(); },
-      lay(){ const tg = this.targets[this.k], dz = this.shift || 0; S.lay = lessonRow(honors, 2.6 + dz).concat([{ id: lid(tg, 3), t: tg, x: 0, z: -.4 + LZ + dz, s: 1.3, lift: .5, held: true }]); render(); },
+      lay(){ const tg = this.targets[this.k], dz = this.shift || 0; S.lay = lessonRow(honors, 2.6).concat([{ id: lid(tg, 3), t: tg, x: 0, z: -.4 + LZ, s: 1.3, lift: .5, held: true }]); scaleLay(); if (dz) S.lay.forEach(L => L.z += dz); render(); },
       tap(L){
         if (LS.done) return;
         if (L.held){ lessonStatus(`The raised tile is the ${tName(L.t)}. Find the same tile in the row below it.`); return; }

@@ -353,7 +353,7 @@ function humanClaim(o, d, from){
   // the first time each button appears, a note says what it does, and that Pass skips
   if (S.mode !== 'tut' && lvl !== 'expert' && settings.coach > 0) callout = firstButtons(actions);
   if (S.mode === 'tut'){
-    actions = actions.filter(a => a.kind === 'pung'); actions.forEach(a => a.rec = true);
+    actions = actions.filter(a => a.kind === 'pung'); actions.forEach(a => { a.rec = true; a.sub = (a.sub || []).slice(0, 1); }); // the first hand keeps bonus talk out of the way
     profile.seenBtn = Object.assign(profile.seenBtn || {}, { pung: true, win: true });
     msg = `${who} threw away <em>${aName(d.t)}</em>.`;
     callout = { at:'actions', text:`${who} threw away a Red Dragon, and you have two! Press <b>Pung</b> to take it and make 3 of a kind.` };

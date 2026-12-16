@@ -13,6 +13,8 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
   await p.waitForFunction(() => window.TW_ready, null, { timeout: 240000 });
   const tReady = T();
   await p.waitForTimeout(1500); await p.screenshot({ path: OUT + '/00-title.png' });
+  // the first Play starts the short lesson; this test is about the guided hand and real play, so the lesson counts as done
+  await p.evaluate(() => { TW_api.profile.lessonDone = true; TW_api.save(); });
   const tap = async (x, y) => PHONE ? p.touchscreen.tap(x, y) : p.mouse.click(x, y);
   const playBtn = await p.$('#hPlay'); const bb = await playBtn.boundingBox(); await tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
   const tPlay = Date.now();

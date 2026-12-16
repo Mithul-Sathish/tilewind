@@ -30,6 +30,7 @@ function openFriends(code){
   root.querySelector('#fJoin').onclick = join;
   root.querySelector('#fCode').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
   root.querySelector('[data-close]').onclick = () => closeOverlay();
+  root.addEventListener('click', e => { if (e.target.classList.contains('overlay')) closeOverlay(); });
   setTimeout(() => { const f = root.querySelector(name ? (code ? '#fJoin' : '#fHost') : '#fName'); if (f) f.focus({ preventScroll: true }); }, 0);
 }
 NET.onLobby = t => { if (t && !t.started && !(S && S.mode === 'net')) renderLobby(t); };

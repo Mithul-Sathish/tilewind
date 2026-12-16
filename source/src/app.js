@@ -124,12 +124,12 @@ function handPill(){
   const n = S.wall.length, many = S.totalHands > 1, k = n + ':' + S.handNo + ':' + S.totalHands;
   if (el._k !== k){
     el._k = k;
-    el.innerHTML = `${many ? `<span><b>Hand ${S.handNo + 1}</b> of ${S.totalHands}</span><i></i>` : ''}<span><b>${n}</b> ${n === 1 ? 'tile' : 'tiles'} left</span><u style="--f:${Math.max(0, Math.min(1, n / 90)).toFixed(3)}"></u>`;
+    el.innerHTML = `${many ? `<span><b>Hand ${S.handNo + 1}</b> of ${S.totalHands}</span><i></i>` : ''}<span><b>${n}</b> <span class="tw">${n === 1 ? 'tile' : 'tiles'} </span>left</span><u style="--f:${Math.max(0, Math.min(1, n / 90)).toFixed(3)}"></u>`;
     el.classList.toggle('low', n < 20);
   }
   fadeShow(el);
   // the plate of the player across sits at the top middle on some screens: then the pill moves beside the menu button
-  const q = V.plaqueXY(2); el.classList.toggle('side', !!q && q.y < 70);
+  const q = V.plaqueXY(2); el.classList.toggle('side', innerWidth < 560 || (!!q && q.y < 62));
 }
 function placeCallout(){
   const el = $('#callout'), c = S && S.callout;
@@ -210,7 +210,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && (overlayEl('.book') || overlayEl('.menu'))){ closeBook(); return; }
+  if (e.key === 'Escape' && (overlayEl('.book') || overlayEl('.menu') || overlayEl('.lobby:not(.qroom)'))){ closeBook(); return; }
   if (!S || $('#screen-game').hidden || overlayOpen()) return;
   if (e.target.closest && e.target.closest('input')) return;
   const k = e.key.toLowerCase();
@@ -367,24 +367,37 @@ function renderHome(quiet, delay = 0){
         <button class="ibl" id="hFriends"><span class="ib ${atTable ? 'lit' : ''}">${ICON.friends}</span>${atTable ? 'Your table' : 'Friends'}</button>
         <button class="ibl" id="hSet"><span class="ib">${ICON.gear}</span>Settings</button>
       </div>
+      ${homeCards()}
       ${profile.hands > 0 ? todayStrip() : ''}
     </div>`;
   audioButtons($('#screen-home [data-audio]'));
   const hs = $('#screen-home'); hs.classList.remove('home-in'); hs.style.setProperty('--d', delay + 'ms');
   if (!quiet){ void hs.offsetWidth; hs.classList.add('home-in'); }
   // the very first Play starts the short lesson (it has a Skip button), then the guided first hand
-  $('#hPlay').onclick = () => { arm(); if (!profile.asked && !profile.tut){ firstPlay(); startLesson(true); return; } firstPlay(); playOrResume(); };
+  $('#hPlay').onclick = () => { arm(); if (!profile.tut){ firstPlay(); if (!profile.lessonDone) startLesson(true); else startGame('tut'); return; } firstPlay(); playOrResume(); };
   $('#hHow').onclick = () => { arm(); profile.asked = true; save(); startLesson(!profile.tut); };
   $('#hFriends').onclick = () => { arm(); openFriends(); };
   if ($('#hOnline')) $('#hOnline').onclick = () => { arm(); openOnline(); };
   $('#hSet').onclick = () => openBook('settings');
+  $('#hDaily').onclick = () => { arm(); if (!profile.tut){ $('#hPlay').click(); return; } startGame('daily'); };
+  $('#hBook').onclick = () => openBook('hands');
+  $('#hRank').onclick = () => openBook('today');
   pressSounds(hs);
   // Enter and Space on the title screen press Play (no focus ring until the keyboard is used)
+}
+/* three cards under Play: the Daily Hand, the Collection, and your rank, so none of them hides in the pause menu */
+function homeCards(){
+  const db = profile.daily[dayKey()], ri = rankInfo();
+  return `<div class="hcards" style="--i:4">
+    <button class="hc" id="hDaily">${db === undefined ? '<i class="hnew">New</i>' : ''}<b>Daily Hand</b><small>${db === undefined ? 'Same tiles for everyone today' : `Your best today: ${db > 0 ? '+' : ''}${db}`}</small></button>
+    <button class="hc" id="hBook"><b>Collection</b><small>${stampCount()} of ${COLLECTION.length} bonuses stamped</small></button>
+    <button class="hc" id="hRank"><b>Rank: ${ri.name}</b><span class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></span><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'The top rank'}</small></button>
+  </div>`;
 }
 /* the first Play needs no questions: a new player gets the gentle table, and is asked what they know after the first hand */
 function firstPlay(){
   if (profile.asked) return;
-  profile.asked = true; profile.tut = true;
+  profile.asked = true; // the guide counts as done only when the guided hand is finished or skipped, so a reload never loses it
   if (!profile.kind){ Object.assign(settings, KINDS[0].set); profile.intro = Math.max(1, profile.intro || 1); V.resize(); V.setHelpers(settings.helpers); }
   save();
 }
@@ -404,7 +417,7 @@ function openMenu(){
     ${inGame ? `<button class="gb big red" data-m="close">${ICON.play}Resume</button>` : `<button class="gb gold" data-m="daily">Daily Hand <small style="font:400 15px/1 var(--body);opacity:.8">${db !== undefined ? `your best today: ${db > 0 ? '+' : ''}${db}` : 'same tiles for everyone today'}</small></button>`}
     <div class="row2"><button class="gb" data-m="settings">${ICON.gear}Settings</button><button class="gb" data-m="rules">${ICON.help}Rules</button></div>
     <button class="gb" data-m="book">Collection <small style="font:400 15px/1 var(--body);opacity:.7">${stampCount()}/${COLLECTION.length}</small></button>
-    ${inGame ? `<div class="row2">${S.mode === 'play' ? '<button class="gb" data-m="new">New game</button>' : S.mode === 'tut' ? '<button class="gb" data-m="skip">Skip guide</button>' : ''}<button class="gb dark" data-m="home" ${S.mode === 'play' || S.mode === 'tut' ? '' : 'style="grid-column:1/-1"'}>${net ? 'Leave table' : 'Quit to home'}</button></div>` : '<button class="gb dark" data-m="close">Close</button>'}
+    ${inGame ? `<div class="row2">${S.mode === 'play' ? '<button class="gb" data-m="new">New game</button>' : S.mode === 'tut' ? '<button class="gb" data-m="skip">Skip guide</button>' : ''}<button class="gb" data-m="home" ${S.mode === 'play' || S.mode === 'tut' ? '' : 'style="grid-column:1/-1"'}>${net ? 'Leave table' : 'Quit to home'}</button></div>` : '<button class="gb dark" data-m="close">Close</button>'}
   </div></div>`);
   pressSounds(root);
   root.addEventListener('click', e => {
@@ -416,9 +429,19 @@ function openMenu(){
     else if (m === 'daily'){ closeOverlay(); arm(); startGame('daily'); }
     else if (m === 'new'){ closeOverlay(); startGame('play'); }
     else if (m === 'skip'){ profile.tut = true; save(); goHome(); }
-    else if (m === 'home') goHome();
+    else if (m === 'home') confirmQuit(root);
+    else if (m === 'quit') goHome();
+    else if (m === 'stay') closeBook();
   });
   setTimeout(() => { const f = root.querySelector('.gb'); if (f) f.focus({ preventScroll:true }); }, 0);
+}
+/* quitting asks first, and says what happens to the game */
+function confirmQuit(root){
+  const m = root.querySelector('.menu'); if (!m || !S) return goHome();
+  const net = S.mode === 'net';
+  const what = net ? 'You will leave the table, and the game goes on without you.' : S.mode === 'play' ? 'Your game is saved. Press Continue on the home screen to carry on later.' : S.mode === 'tut' ? 'You can start the guided hand again from the home screen.' : 'This hand will end, and you will go back to the home screen.';
+  m.innerHTML = `<h2>${net ? 'Leave the table?' : 'Quit this game?'}</h2><p class="mq">${what}</p><button class="gb big red" data-m="stay">Keep playing</button><button class="gb" data-m="quit">${net ? 'Leave' : 'Quit'}</button>`;
+  m.querySelector('[data-m="stay"]').focus({ preventScroll: true });
 }
 function openBook(tab){
   if (tab === 'menu') return openMenu();
@@ -429,7 +452,7 @@ function openBook(tab){
   const root = setOverlay(`<div class="overlay"><div class="book paper ${bookTab === 'settings' ? 'narrow' : ''}" role="dialog" aria-modal="true" aria-label="${single || 'Collection'}">
     <div class="phead"><h2>${single || 'Collection'}</h2><button class="ib" data-close aria-label="Close">${ICON.close}</button></div>
     ${single ? '' : `<div class="tabs" role="tablist">${TABS.map(([id, n]) => `<button role="tab" data-tab="${id}" aria-selected="${id === bookTab}" class="${id === bookTab ? 'on' : ''}">${n}</button>`).join('')}</div>`}
-    <div class="bbody" id="bbody"></div>
+    <div class="bbody" id="bbody"></div><div class="bnav" id="bnav" hidden></div>
   </div></div>`);
   const bk = root.querySelector('.book');
   const tb = bk.querySelector('.tabs');
@@ -440,7 +463,7 @@ function openBook(tab){
   drawTab(); bk.querySelector('[data-close]').focus({ preventScroll:true });
 }
 function drawTab(){
-  const el = $('#bbody'); if (!el) return; el.scrollTop = 0;
+  const el = $('#bbody'); if (!el) return; el.scrollTop = 0; const nv0 = $('#bnav'); if (nv0) nv0.hidden = bookTab !== 'rules';
   if (bookTab === 'hands'){
     el.innerHTML = `<p class="blead">Every way a hand can score extra. Win a hand with one to stamp it here.</p><div class="cards">${COLLECTION.map(c => {
       const d = profile.stamps[c.id];
@@ -468,8 +491,8 @@ function drawTab(){
   } else if (bookTab === 'rules'){
     const L = LESSONS[lessonIdx], last = lessonIdx === LESSONS.length - 1;
     const quiz = L.quiz ? `<div class="quiz"><div class="quiz-q">${L.quiz.q}</div><div class="quiz-opts">${L.quiz.opts.map((o, i) => `<button class="quiz-opt" data-q="${i}">${rowHTML(o[0])}</button>`).join('')}</div><div class="quiz-fb" id="qfb"></div></div>` : '';
-    el.innerHTML = `${lessonIdx === 0 && !S ? `<div class="tryrow"><button class="gb sm jade" id="sLesson">Play the lesson</button><button class="gb sm" id="sTut">Guided first hand</button></div>` : ''}<article class="page"><h2>${L.title}</h2>${L.body()}${quiz}</article>
-      <div class="booknav"><button class="gb sm" id="lPrev" ${lessonIdx === 0 ? 'disabled' : ''}>${ICON.back}Back</button><span class="pg">${lessonIdx + 1} / ${LESSONS.length}</span><button class="gb sm red" id="lNext" ${last ? 'disabled' : ''}>Next</button></div>`;
+    el.innerHTML = `${lessonIdx === 0 && !S ? `<div class="tryrow"><button class="gb sm jade" id="sLesson">Play the lesson</button><button class="gb sm" id="sTut">Guided first hand</button></div>` : ''}<article class="page"><h2>${L.title}</h2>${L.body()}${quiz}</article>`;
+    const nv = $('#bnav'); if (nv){ nv.hidden = false; nv.innerHTML = `<div class="booknav"><button class="gb sm" id="lPrev" ${lessonIdx === 0 ? 'disabled' : ''}>${ICON.back}Back</button><span class="pg">${lessonIdx + 1} / ${LESSONS.length}</span><button class="gb sm red" id="lNext" ${last ? 'disabled' : ''}>Next</button></div>`; }
     const sl1 = $('#sLesson'); if (sl1) sl1.onclick = () => { closeOverlay(); arm(); startLesson(); };
     const st1 = $('#sTut'); if (st1) st1.onclick = () => { closeOverlay(); arm(); startGame('tut'); };
     $('#lPrev').onclick = () => { if (lessonIdx > 0){ lessonIdx--; drawTab(); } };
