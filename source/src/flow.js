@@ -775,7 +775,7 @@ function resultSlip(w, parts, x){
   const colA = win ? `<div class="sca">${handRow}<div class="lines">${scoring.map(l => l.html).join('')}</div></div>` : '';
   const colB = `<div class="scb">${tot}${pays}${fed}${near}${stand}${news || tutLine ? `<div class="news">${news}${tutLine}</div>` : ''}</div>`;
   const html = `<div class="slipwrap"><div class="slip paper ${mine ? 'mine' : ''}" role="dialog" aria-label="${title}">
-    <div class="shead"><span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span><div class="sht"><h2>${title}</h2><p class="lead">${lead}</p></div><div class="bigpay ${mine ? '' : 'land'} ${my < 0 ? 'neg' : my === 0 ? 'zero' : ''}"><b id="rPay">${mine ? '+0' : payTxt}</b><small>your points</small></div></div>
+    <div class="shead"><span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span><div class="sht"><h2>${title}</h2><p class="lead">${lead}</p></div><div class="bigpay ${mine ? '' : 'land'} ${my < 0 ? 'neg' : my === 0 ? 'zero' : ''}"><b id="rPay"${mine ? ' style="visibility:hidden"' : ''}>${mine ? '+' + w.pay[0] : payTxt}</b><small>your points</small></div></div>
     <div class="sbody ${colA ? '' : 'one'}">${colA}${colB}</div>
     <div class="sfoot">${onl && x.last ? '<div class="nrated" id="nRated" hidden></div>' : ''}${rank}<div class="sbtns">${btns}</div></div></div></div>`;
   return new Promise((res, rej) => {
@@ -788,7 +788,7 @@ function resultSlip(w, parts, x){
     const finish = () => {
       if (done) return; done = true;
       slip.querySelectorAll('.wait').forEach(e => e.classList.remove('wait'));
-      if (win){ const bp = slip.querySelector('#rPay'); if (bp && mine){ bp.textContent = '+' + w.pay[0]; bp.parentNode.classList.add('land'); } S.revealN = parts.groups.length; S.revealFast = true; render(); }
+      if (win){ const bp = slip.querySelector('#rPay'); if (bp && mine){ bp.style.visibility = ''; bp.textContent = '+' + w.pay[0]; bp.parentNode.classList.add('land'); } S.revealN = parts.groups.length; S.revealFast = true; render(); }
     };
     const go = v => { alive = false; leave(root, 200); if (my !== token) rej(ABORT); else res(v); };
     slip.addEventListener('click', e => {
@@ -820,7 +820,7 @@ function resultSlip(w, parts, x){
       // the total appears only once every line is in, already showing its value: it never reads 0
       if (totEl) totEl.classList.remove('wait');
       const bp = mine ? slip.querySelector('#rPay') : null;
-      if (bp) bp.parentNode.classList.add('counting');
+      if (bp){ bp.parentNode.classList.add('counting'); bp.style.visibility = ''; }
       for (let k = 1; k <= 12 && ok(); k++){ if (bp) bp.textContent = '+' + Math.round(w.pay[0] * k / 12 / 10) * 10; if (bp && k % 3 === 0) snd('tick'); await wait(36); }
       if (bp && ok()){ bp.parentNode.classList.add('land'); snd('place'); }
       if (ok()){ finish(); if (mine && x.big) paintWin(1700); }
