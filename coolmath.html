@@ -1703,7 +1703,7 @@ function faceSVG(t, fontCSS = '', bg = true){
    (see below). Silent until the first touch; music and sound each have their
    own switch, and everything pauses while the tab is hidden.
    ========================================================= */
-let actx = null, noiseBuf = null, armed = false, sfxBus = null, musBus = null, musTimer = null, tension = 0;
+let actx = null, noiseBuf = null, armed = false, sfxBus = null, musBus = null, duckBus = null, musTimer = null, tension = 0, lastPress = 0;
 function arm(){ if (armed) return; armed = true; music(); }
 document.addEventListener('pointerdown', arm, { once:true });
 document.addEventListener('keydown', arm, { once:true });
@@ -1717,7 +1717,8 @@ function audio(){
     const cv = actx.createConvolver(); cv.buffer = ir; const wet = actx.createGain(); wet.gain.value = .22;
     sfxBus.connect(cv).connect(wet).connect(actx.destination);
   } catch(e){}
-  musBus = actx.createGain(); musBus.connect(actx.destination);
+  // music runs through its own volume, then a duck stage that dips it under a fanfare (two gains, so the two never fight)
+  musBus = actx.createGain(); duckBus = actx.createGain(); musBus.connect(duckBus).connect(actx.destination);
   noiseBuf = actx.createBuffer(1, actx.sampleRate * .3, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   setVolumes();
@@ -1730,12 +1731,23 @@ function setVolumes(){
 }
 function haptic(p){ if (settings.haptics && !autotest && armed && navigator.vibrate){ try { navigator.vibrate(p); } catch(e){} } }
 const jit = (v, p) => v * (1 + (Math.random() * 2 - 1) * p);
+/* the page is hidden, or the Coolmath build is in an ad break: no sound, and nothing may wake the audio up */
+function audioHeld(){ let ad = false; try { ad = !!CMG.inAd; } catch(e){} return document.hidden || ad; }
+/* dip the music under a fanfare, then bring it back gently */
+function duck(sec, to = .3){
+  if (!actx || !duckBus) return;
+  try { const t = actx.currentTime; duckBus.gain.cancelScheduledValues(t); duckBus.gain.setTargetAtTime(to, t, .06); duckBus.gain.setTargetAtTime(1, t + sec, .7); } catch(e){}
+}
 
-function snd(kind){
-  if (autotest || !armed || settings.sfx <= 0 || settings.sfxOn === false) return;
+/* every sound effect. kind names the moment; v scales it (an opponent's call plays at about half) */
+function snd(kind, v = 1){
+  if (window.TW_sndLog) window.TW_sndLog.push(kind + (v !== 1 ? '@' + v : '')); // test hook: which cue, in order
+  if (autotest || !armed || settings.sfx <= 0 || settings.sfxOn === false || audioHeld()) return;
   try {
     const ac = audio(); if (ac.state === 'suspended') ac.resume();
     const now = ac.currentTime;
+    // one click per button press: a press sound already played makes the handler's own click redundant
+    if (kind === 'press') lastPress = now; else if (kind === 'pick' && now - lastPress < .15) return;
     const clack = (at, freq, vol, thump, thumpVol, decay = .04, q = 2.2) => {
       // v10: a struck tile rings at a few stiff, inharmonic modes for a few hundredths of a second; a filtered-noise
       // click only gave the hiss. A very short noise tick starts it, the modes carry the "tock", the table gives the thud.
@@ -1774,8 +1786,33 @@ function snd(kind){
         o.connect(g).connect(sfxBus); o.start(now + at); o.stop(now + at + dur / m + .05);
       }
     };
+    const harp = (n, at, vol, dur = .5) => voice(ac, sfxBus, 'harp', typeof n === 'string' ? NOTE(n) : n, now + at, dur, vol * v);
+    const bell = (n, at, dur, vol) => bowl(typeof n === 'string' ? NOTE(n) : n, at, dur, vol * v);
     if (kind === 'pick') clack(0, 3900, .2, 0, 0, .028, 3);
-    else if (kind === 'press'){ clack(0, 1700, .22, 260, .55, .035, 1.6); }
+    else if (kind === 'press'){ clack(0, 1700, .16, 240, .4, .03, 1.6); }
+    /* the moments of a hand: soft bells and the music's own harp, all in D major pentatonic so they sit with the music */
+    else if (kind === 'turn'){ bell('E5', .12, .7, .04); bell('B5', .21, .8, .032); }                 // your turn: two quiet bells
+    else if (kind === 'offer'){ bell('D5', 0, .6, .05); bell('A5', .09, .9, .05); }                   // you can take this tile
+    else if (kind === 'canwin'){ ['A5', 'C#6', 'E6', 'A6'].forEach((n, i) => harp(n, i * .05, .07, .3)); bell('A4', 0, 1.2, .05); }
+    else if (kind === 'st-chow'){ ['D5', 'E5', 'F#5'].forEach((n, i) => harp(n, i * .065, .1, .25)); } // a run: three notes climbing
+    else if (kind === 'st-pung'){ [0, .07, .14].forEach(at => harp('A4', at, .1, .22)); bell('A3', 0, .5, .035); } // three of a kind: one note three times
+    else if (kind === 'st-kong'){ ['G4', 'G4', 'G4', 'G5'].forEach((n, i) => harp(n, i * .07, .1, .25)); bell('G3', 0, .7, .045); }
+    else if (kind === 'shimmer'){ ['D6', 'E6', 'F#6', 'A6', 'B6', 'D7'].forEach((n, i) => harp(n, i * .035, .04, .25)); bell('D6', .12, 1.1, .03); } // 1 tile from winning
+    else if (kind === 'otherwin'){ harp('G4', 0, .07, .5); harp('D5', .2, .07, .7); bell('G4', 0, 1, .025); } // someone else won: a calm open fifth, not a sad one
+    else if (kind === 'drawgame'){ bell('A4', 0, .9, .045); bell('A4', .3, .9, .03); bell('E5', .3, 1, .018); }
+    else if (kind === 'stamp'){ clack(0, 1800, .5, 110, 1.4, .05); bell('C5', .02, .8, .05); }         // a seal pressed onto paper
+    else if (kind === 'pop'){ clack(0, 4200, .12, 0, 0, .02, 4); bell('E6', 0, .35, .03); }            // a reward card
+    else if (kind === 'final'){ ['G4', 'B4', 'D5', 'G5'].forEach((n, i) => harp(n, i * .09, .09, .5)); bell('G3', 0, 1.4, .04); }
+    else if (kind === 'final1' || kind === 'win' || kind === 'bigwin'){
+      // the win fanfare: a short pentatonic call and answer over a low D; bigger wins and 1st place get a run up and a ringing chord
+      const big = kind !== 'win', o = big ? .45 : 0;
+      duck(big ? 3.6 : 2.8);
+      if (big) ['D4', 'F#4', 'A4', 'D5', 'F#5'].forEach((n, i) => harp(n, i * .07, .09, .25));
+      [['D5', 0], ['F#5', .12], ['A5', .24], ['D6', .42, .9], ['B5', .66], ['D6', .78], ['F#6', .94, 1.4]].forEach(([n, at, d]) => harp(n, o + at, .14, d || .3));
+      [['D3', 0], ['A2', .42], ['D3', .94]].forEach(([n, at]) => harp(n, o + at, .1, .8));
+      if (big){ ['D5', 'F#5', 'A5', 'D6'].forEach(n => harp(n, o + 1.2, .07, 1.2)); bell('D5', o + 1.2, 2.2, .05); bell('A5', o + 1.25, 2, .035); }
+      else bell('D4', 0, 2.2, .05);
+    }
     else if (kind === 'draw'){ slide(0, .09, .1); clack(.085, 3500, .26, 210, .5, .03); }
     else if (kind === 'place') clack(0, 3000, .5, 180, .9);
     else if (kind === 'chow'){ clack(0, 3200, .42, 190, .6); clack(.07, 3600, .34, 0, 0); }
@@ -1786,9 +1823,7 @@ function snd(kind){
     else if (kind === 'chance') bowl(jit(392, .01), 0, .9, .09);
     else if (kind === 'ready'){ bowl(587.3, 0, 1.6, .1); bowl(880, .16, 1.4, .06); }
     else if (kind === 'tick') clack(0, 4200, .12, 0, 0, .02, 4);
-    else if (kind === 'win'){ [293.7, 370, 440, 587.3, 740].forEach((f, i) => pluck(f, now + i * .11, .16, 2.2, sfxBus)); bowl(146.8, 0, 2.6, .07); }
-    else if (kind === 'bigwin'){ [146.8, 220, 293.7, 370, 440, 587.3, 740, 880].forEach((f, i) => pluck(f, now + i * .1, .17, 2.6, sfxBus)); bowl(146.8, 0, 3.2, .09); bowl(293.7, .8, 2.6, .05); }
-    else if (kind === 'lose'){ pluck(220, now, .1, 1.6, sfxBus); pluck(185, now + .22, .09, 2, sfxBus); }
+    else if (kind === 'lose') snd('otherwin', v);
   } catch(e){}
 }
 
@@ -1899,13 +1934,13 @@ function music(){
 let tensionNow = () => null;
 /* a ready hand: three notes climbing out of the quiet */
 function lift(){
-  if (!actx || !armed || autotest || !settings.musicOn || settings.music <= 0) return;
+  if (!actx || !armed || autotest || !settings.musicOn || settings.music <= 0 || audioHeld()) return;
   try { const t = actx.currentTime + .08; ['A5', 'B5', 'D6'].forEach((n, i) => voice(actx, musBus, 'harp', NOTE(n), t + i * .17, .4, .1 - i * .01)); } catch(e){}
 }
 function setTension(v){
   tension = v; const p = tensionNow(); if (p) p.setTension(v);
 }
-document.addEventListener('visibilitychange', () => { if (actx){ if (document.hidden) actx.suspend(); else if (armed) actx.resume(); } });
+document.addEventListener('visibilitychange', () => { if (actx){ if (document.hidden) actx.suspend(); else if (armed && !audioHeld()) actx.resume(); } });
 /* =========================================================
    HAND ANALYSIS
    ========================================================= */
@@ -4218,7 +4253,7 @@ function humanTurn(so){
   for (const t of so.kongs) actions.push({ label:'Kong', kind:'kong', key:'k', tiles:[t,t,t,t], value:{ type:'kong', t }, sub:['Or throw a tile to skip'] });
   const ui = { mode:'discard', actions, coach: coachForTurn(so), moment: so.win && callLevel() === 'guided' };
   if (S.mode !== 'tut' && callLevel() !== 'expert' && settings.coach > 0) ui.callout = firstButtons(actions, true);
-  if (so.win && callLevel() !== 'expert') snd('chance');
+  if (so.win && callLevel() !== 'expert') snd('canwin'); else snd('turn');
   if (S.mode === 'tut') Object.assign(ui, tutTurn(so));
   return waitHuman(ui);
 }
@@ -4287,7 +4322,7 @@ function humanClaim(o, d, from){
     callout = { at:'actions', text:`${who} threw away a Red Dragon, and you have two! Press <b>Pung</b> to take it and make 3 of a kind.` };
     if (!actions.length) return Promise.resolve(null);
   }
-  if (lvl !== 'expert') snd('chance');
+  if (lvl !== 'expert') snd('offer');
   haptic(6);
   return askClaim({ mode:'claim', level:lvl, actions, coach: msg, head, rec, moment: lvl === 'guided', callout }, o, d);
 }
@@ -4398,8 +4433,9 @@ function myWaits(){
 }
 function readyCheck(){
   const ready = myWaits().length > 0;
+  const first = ready && !S.everReady; // the shimmer plays the first time in a hand you get 1 tile from winning
   if (ready) S.everReady = true;
-  if (ready && !S.wasReady){ snd('ready'); lift(); haptic(8); if (!autotest){ questEvent({ kind:'ready' }); save(); } }
+  if (ready && !S.wasReady){ snd(first ? 'shimmer' : 'ready'); if (first) lift(); haptic(8); if (!autotest){ questEvent({ kind:'ready' }); save(); } }
   S.wasReady = ready;
 }
 /* the one clear mistake the middle coach level speaks up about */
@@ -4566,7 +4602,7 @@ async function finishHand(w){
   if (S.mode !== 'tut' && S.mode !== 'net'){ recordHand(w, parts); save(); }
   if (S.mode === 'net' && last){ order = S.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score); place = order.findIndex(o => o.i === 0) + 1; }
   render();
-  if (win){ fpsStart('win'); setTimeout(() => fpsStop('win'), 5200); V.pushTo(w.pi, big ? 1 : .55); if (mine) setTimeout(() => V.thump(0, true), 120); snd(mine ? (big ? 'bigwin' : 'win') : 'lose'); haptic(mine ? [20, 60, 20, 60, 40] : 12); callStroke(w.pi, 'win', big ? 1500 : 1000); } // v10: the lamp swells once for your win
+  if (win){ fpsStart('win'); setTimeout(() => fpsStop('win'), 5200); V.pushTo(w.pi, big ? 1 : .55); if (mine) setTimeout(() => V.thump(0, true), 120); snd(mine ? (big ? 'bigwin' : 'win') : 'otherwin'); haptic(mine ? [20, 60, 20, 60, 40] : 12); callStroke(w.pi, 'win', big ? 1500 : 1000); } else snd('drawgame'); // v10: the lamp swells once for your win
   await sleep(win ? 520 : 400);
   if (mine && S.rare && S.rare.length){ const rr = S.rare; S.rare = null; for (const c of rr) await rareReveal(c); }
   const x = { last, big, place, order, dailyLine };
@@ -4612,7 +4648,8 @@ function finalStandings(x){
       <div class="fbtns"><button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">Play again</button></div>
     </div></div>`;
     const root = setOverlay(html);
-    snd(place === 1 ? 'bigwin' : 'place'); if (place === 1) paintWin(1400);
+    snd(place === 1 ? 'final1' : 'final'); if (place === 1) paintWin(1400);
+    if (up) setTimeout(() => { if (my === token) snd('stamp'); }, 420); // in time with the rank stamp coming down
     root.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { snd('pick'); const v = b.dataset.r; leave(root, 200); if (my !== token) rej(ABORT); else res(v); });
     setTimeout(() => { const b = root.querySelector('.prime'); if (b) b.focus({ preventScroll: true }); }, 0);
   });
@@ -4706,6 +4743,8 @@ function resultSlip(w, parts, x){
     const my = token, root = setOverlay(html);
     const slip = root.querySelector('.slip');
     if (onl && x.last && S.rated){ const el = slip.querySelector('#nRated'); if (el) paintRated(el, S.rated); }
+    // each reward card makes a small sound as it pops in (a new rank gets the stamp), in time with its CSS delay
+    slip.querySelectorAll('.news .rw').forEach((c, k) => setTimeout(() => { if (my === token && c.isConnected) snd(/rank/i.test(c.textContent) ? 'stamp' : 'pop'); }, (reducedUI() ? 0 : 600) + k * 160));
     let alive = true, done = !win;
     const finish = () => {
       if (done) return; done = true;
@@ -4968,6 +5007,7 @@ function placeCallout(){
 function callStroke(pi, type, ms = 950){
   if (autotest || !S) return;
   if (S.mode === 'net') NET.fx('stroke', { pi, type, ms });
+  if (type !== 'win') snd('st-' + type, pi === 0 ? 1 : .45); // your own calls ring out; the others' are quieter
   const p = V.seatXY(pi, pi === 0 ? 5 : 6.5), el = document.createElement('div');
   el.className = 'stroke'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.color = SEAT[pi].bright; el.style.setProperty('--ms', ms + 'ms');
   el.innerHTML = `<b>${GLYPH[type]}</b><span>${type === 'win' ? (pi === 0 ? 'You win!' : S.players[pi].name + ' wins') : (pi === 0 ? 'You' : S.players[pi].name) + ': ' + type[0].toUpperCase() + type.slice(1) + '!'}</span>`;
@@ -5514,7 +5554,7 @@ function rareReveal(c){
   return new Promise(res => {
     const el = document.createElement('div'); el.className = 'rare';
     el.innerHTML = `<div class="rin"><span class="rstamp">印</span><h2>${c.name}</h2>${rowHTML(c.ex)}<p>${worthText(c)}. ${c.hint}</p><small>Your first one! Stamped ${niceDate(dayKey())}.</small></div>`;
-    document.body.appendChild(el); snd('kong'); haptic([20, 80, 30]);
+    document.body.appendChild(el); snd('stamp'); haptic([20, 80, 30]);
     let done = false; const end = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); res(); }, 260); };
     el.onclick = end; setTimeout(end, settings.pace === 'fast' ? 1500 : 2600);
   });
@@ -5865,6 +5905,7 @@ async function runLesson(){
         const o = { ron: false, pung: false, kong: false, chows: [12] }; // the lesson table has no wall, so the run is offered by hand: 4, 5, 6 of Dots
         while (true){
           lessonStatus('Left threw away the 6 of Dots. You have the 4 and 5 of Dots, so press Chow to take it.');
+          snd('offer');
           const act = await waitHuman({ mode: 'claim', level: 'guided', actions: claimActions(o, d).map(a => Object.assign(a, { sub: a.kind === 'chow' ? ['Makes 4-5-6 of Dots'] : a.sub })), head: { t: 14, text: 'Left threw away', name: tName(14) }, coach: '' });
           if (act && act.type === 'chow'){ makeMeld(0, { type: 'chow', start: act.start }, d); S.players[3].discards.pop(); S.lastDiscard = null; S.newest = null; snd('chow'); callStroke(0, 'chow'); render(); break; }
           lessonStatus('This time, take it: press Chow.'); await pause(1200); if (!alive()) return;
@@ -5887,6 +5928,7 @@ async function runLesson(){
         const o = { ron: true, pung: false, kong: false, chows: [] };
         while (true){
           lessonStatus('Right threw away a Red Dragon. That\'s the tile you need! Press Win!');
+          snd('offer');
           const act = await waitHuman({ mode: 'claim', level: 'guided', actions: claimActions(o, d), head: { t: 31, text: 'Right threw away', name: tName(31) }, coach: '' });
           if (act && act.type === 'ron'){ S.players[1].discards.pop(); me.hand.push(d); S.order = sortTiles(me.hand.slice()).map(x => x.id); S.lastDiscard = null; S.newest = null; callStroke(0, 'win'); snd('win'); render(); break; }
           lessonStatus('Don\'t pass this time: that tile wins the game!'); await pause(1200); if (!alive()) return;
@@ -6618,7 +6660,8 @@ function netResult(m){
   S.turn = -1;
   if (win){ S.reveal = w.pi; S.groups = m.parts.groups; S.revealN = 0; S.revealFast = false; }
   render();
-  if (win){ V.pushTo(w.pi, big ? 1 : .55); snd(mine ? (big ? 'bigwin' : 'win') : 'lose'); haptic(mine ? [20, 60, 20, 60, 40] : 12); }
+  if (!win) snd('drawgame');
+  if (win){ V.pushTo(w.pi, big ? 1 : .55); snd(mine ? (big ? 'bigwin' : 'win') : 'otherwin'); haptic(mine ? [20, 60, 20, 60, 40] : 12); }
   const order = m.x.order ? m.x.order.map(o => ({ i: o.i, score: o.score })) : null;
   if (m.x.last && NET.online){ const n = weekEvent({ kind: 'online', place: m.x.place }); const dl = dayPlayed(); m.w.news = (m.w.news || []).concat(n, dl ? [dl] : []); save(); }
   setTimeout(() => { if (S && S.guest) resultSlip(w, m.parts, { net: true, last: m.x.last, place: m.x.place, order, big, dailyLine: '', fedTs: m.fedTs, near: m.near || '' }).catch(() => {}); }, win ? 520 : 400);
@@ -6734,7 +6777,7 @@ function paintRated(el, r){
     ${up ? `<div class="rup">New tier: ${t.name}</div>` : ''}`;
   el.hidden = false;
   const num = el.querySelector('#rtNum'); let k = 0;
-  const step = () => { k++; num.textContent = Math.round(r.from + d * Math.min(1, k / 18)); if (k < 18) setTimeout(step, 40); else if (up) snd('ready'); };
+  const step = () => { k++; num.textContent = Math.round(r.from + d * Math.min(1, k / 18)); if (k < 18) setTimeout(step, 40); else if (up) snd('stamp'); };
   setTimeout(step, 300);
 }
 function netOverOnline(){ /* the last slip stays up; its buttons take you on */ }
