@@ -153,6 +153,7 @@ function placeCallout(){
 function callStroke(pi, type, ms = 950){
   if (autotest || !S) return;
   if (S.mode === 'net') NET.fx('stroke', { pi, type, ms });
+  if (type !== 'win') snd('st-' + type, pi === 0 ? 1 : .45); // your own calls ring out; the others' are quieter
   const p = V.seatXY(pi, pi === 0 ? 5 : 6.5), el = document.createElement('div');
   el.className = 'stroke'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.color = SEAT[pi].bright; el.style.setProperty('--ms', ms + 'ms');
   el.innerHTML = `<b>${GLYPH[type]}</b><span>${type === 'win' ? (pi === 0 ? 'You win!' : S.players[pi].name + ' wins') : (pi === 0 ? 'You' : S.players[pi].name) + ': ' + type[0].toUpperCase() + type.slice(1) + '!'}</span>`;

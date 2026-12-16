@@ -4,7 +4,7 @@
    (see below). Silent until the first touch; music and sound each have their
    own switch, and everything pauses while the tab is hidden.
    ========================================================= */
-let actx = null, noiseBuf = null, armed = false, sfxBus = null, musBus = null, musTimer = null, tension = 0;
+let actx = null, noiseBuf = null, armed = false, sfxBus = null, musBus = null, duckBus = null, musTimer = null, tension = 0, lastPress = 0;
 function arm(){ if (armed) return; armed = true; music(); }
 document.addEventListener('pointerdown', arm, { once:true });
 document.addEventListener('keydown', arm, { once:true });
@@ -18,7 +18,8 @@ function audio(){
     const cv = actx.createConvolver(); cv.buffer = ir; const wet = actx.createGain(); wet.gain.value = .22;
     sfxBus.connect(cv).connect(wet).connect(actx.destination);
   } catch(e){}
-  musBus = actx.createGain(); musBus.connect(actx.destination);
+  // music runs through its own volume, then a duck stage that dips it under a fanfare (two gains, so the two never fight)
+  musBus = actx.createGain(); duckBus = actx.createGain(); musBus.connect(duckBus).connect(actx.destination);
   noiseBuf = actx.createBuffer(1, actx.sampleRate * .3, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   setVolumes();
@@ -31,12 +32,23 @@ function setVolumes(){
 }
 function haptic(p){ if (settings.haptics && !autotest && armed && navigator.vibrate){ try { navigator.vibrate(p); } catch(e){} } }
 const jit = (v, p) => v * (1 + (Math.random() * 2 - 1) * p);
+/* the page is hidden, or the Coolmath build is in an ad break: no sound, and nothing may wake the audio up */
+function audioHeld(){ let ad = false; try { ad = !!CMG.inAd; } catch(e){} return document.hidden || ad; }
+/* dip the music under a fanfare, then bring it back gently */
+function duck(sec, to = .3){
+  if (!actx || !duckBus) return;
+  try { const t = actx.currentTime; duckBus.gain.cancelScheduledValues(t); duckBus.gain.setTargetAtTime(to, t, .06); duckBus.gain.setTargetAtTime(1, t + sec, .7); } catch(e){}
+}
 
-function snd(kind){
-  if (autotest || !armed || settings.sfx <= 0 || settings.sfxOn === false) return;
+/* every sound effect. kind names the moment; v scales it (an opponent's call plays at about half) */
+function snd(kind, v = 1){
+  if (window.TW_sndLog) window.TW_sndLog.push(kind + (v !== 1 ? '@' + v : '')); // test hook: which cue, in order
+  if (autotest || !armed || settings.sfx <= 0 || settings.sfxOn === false || audioHeld()) return;
   try {
     const ac = audio(); if (ac.state === 'suspended') ac.resume();
     const now = ac.currentTime;
+    // one click per button press: a press sound already played makes the handler's own click redundant
+    if (kind === 'press') lastPress = now; else if (kind === 'pick' && now - lastPress < .15) return;
     const clack = (at, freq, vol, thump, thumpVol, decay = .04, q = 2.2) => {
       // v10: a struck tile rings at a few stiff, inharmonic modes for a few hundredths of a second; a filtered-noise
       // click only gave the hiss. A very short noise tick starts it, the modes carry the "tock", the table gives the thud.
@@ -75,8 +87,33 @@ function snd(kind){
         o.connect(g).connect(sfxBus); o.start(now + at); o.stop(now + at + dur / m + .05);
       }
     };
+    const harp = (n, at, vol, dur = .5) => voice(ac, sfxBus, 'harp', typeof n === 'string' ? NOTE(n) : n, now + at, dur, vol * v);
+    const bell = (n, at, dur, vol) => bowl(typeof n === 'string' ? NOTE(n) : n, at, dur, vol * v);
     if (kind === 'pick') clack(0, 3900, .2, 0, 0, .028, 3);
-    else if (kind === 'press'){ clack(0, 1700, .22, 260, .55, .035, 1.6); }
+    else if (kind === 'press'){ clack(0, 1700, .16, 240, .4, .03, 1.6); }
+    /* the moments of a hand: soft bells and the music's own harp, all in D major pentatonic so they sit with the music */
+    else if (kind === 'turn'){ bell('E5', .12, .7, .04); bell('B5', .21, .8, .032); }                 // your turn: two quiet bells
+    else if (kind === 'offer'){ bell('D5', 0, .6, .05); bell('A5', .09, .9, .05); }                   // you can take this tile
+    else if (kind === 'canwin'){ ['A5', 'C#6', 'E6', 'A6'].forEach((n, i) => harp(n, i * .05, .07, .3)); bell('A4', 0, 1.2, .05); }
+    else if (kind === 'st-chow'){ ['D5', 'E5', 'F#5'].forEach((n, i) => harp(n, i * .065, .1, .25)); } // a run: three notes climbing
+    else if (kind === 'st-pung'){ [0, .07, .14].forEach(at => harp('A4', at, .1, .22)); bell('A3', 0, .5, .035); } // three of a kind: one note three times
+    else if (kind === 'st-kong'){ ['G4', 'G4', 'G4', 'G5'].forEach((n, i) => harp(n, i * .07, .1, .25)); bell('G3', 0, .7, .045); }
+    else if (kind === 'shimmer'){ ['D6', 'E6', 'F#6', 'A6', 'B6', 'D7'].forEach((n, i) => harp(n, i * .035, .04, .25)); bell('D6', .12, 1.1, .03); } // 1 tile from winning
+    else if (kind === 'otherwin'){ harp('G4', 0, .07, .5); harp('D5', .2, .07, .7); bell('G4', 0, 1, .025); } // someone else won: a calm open fifth, not a sad one
+    else if (kind === 'drawgame'){ bell('A4', 0, .9, .045); bell('A4', .3, .9, .03); bell('E5', .3, 1, .018); }
+    else if (kind === 'stamp'){ clack(0, 1800, .5, 110, 1.4, .05); bell('C5', .02, .8, .05); }         // a seal pressed onto paper
+    else if (kind === 'pop'){ clack(0, 4200, .12, 0, 0, .02, 4); bell('E6', 0, .35, .03); }            // a reward card
+    else if (kind === 'final'){ ['G4', 'B4', 'D5', 'G5'].forEach((n, i) => harp(n, i * .09, .09, .5)); bell('G3', 0, 1.4, .04); }
+    else if (kind === 'final1' || kind === 'win' || kind === 'bigwin'){
+      // the win fanfare: a short pentatonic call and answer over a low D; bigger wins and 1st place get a run up and a ringing chord
+      const big = kind !== 'win', o = big ? .45 : 0;
+      duck(big ? 3.6 : 2.8);
+      if (big) ['D4', 'F#4', 'A4', 'D5', 'F#5'].forEach((n, i) => harp(n, i * .07, .09, .25));
+      [['D5', 0], ['F#5', .12], ['A5', .24], ['D6', .42, .9], ['B5', .66], ['D6', .78], ['F#6', .94, 1.4]].forEach(([n, at, d]) => harp(n, o + at, .14, d || .3));
+      [['D3', 0], ['A2', .42], ['D3', .94]].forEach(([n, at]) => harp(n, o + at, .1, .8));
+      if (big){ ['D5', 'F#5', 'A5', 'D6'].forEach(n => harp(n, o + 1.2, .07, 1.2)); bell('D5', o + 1.2, 2.2, .05); bell('A5', o + 1.25, 2, .035); }
+      else bell('D4', 0, 2.2, .05);
+    }
     else if (kind === 'draw'){ slide(0, .09, .1); clack(.085, 3500, .26, 210, .5, .03); }
     else if (kind === 'place') clack(0, 3000, .5, 180, .9);
     else if (kind === 'chow'){ clack(0, 3200, .42, 190, .6); clack(.07, 3600, .34, 0, 0); }
@@ -87,9 +124,7 @@ function snd(kind){
     else if (kind === 'chance') bowl(jit(392, .01), 0, .9, .09);
     else if (kind === 'ready'){ bowl(587.3, 0, 1.6, .1); bowl(880, .16, 1.4, .06); }
     else if (kind === 'tick') clack(0, 4200, .12, 0, 0, .02, 4);
-    else if (kind === 'win'){ [293.7, 370, 440, 587.3, 740].forEach((f, i) => pluck(f, now + i * .11, .16, 2.2, sfxBus)); bowl(146.8, 0, 2.6, .07); }
-    else if (kind === 'bigwin'){ [146.8, 220, 293.7, 370, 440, 587.3, 740, 880].forEach((f, i) => pluck(f, now + i * .1, .17, 2.6, sfxBus)); bowl(146.8, 0, 3.2, .09); bowl(293.7, .8, 2.6, .05); }
-    else if (kind === 'lose'){ pluck(220, now, .1, 1.6, sfxBus); pluck(185, now + .22, .09, 2, sfxBus); }
+    else if (kind === 'lose') snd('otherwin', v);
   } catch(e){}
 }
 
@@ -200,10 +235,10 @@ function music(){
 let tensionNow = () => null;
 /* a ready hand: three notes climbing out of the quiet */
 function lift(){
-  if (!actx || !armed || autotest || !settings.musicOn || settings.music <= 0) return;
+  if (!actx || !armed || autotest || !settings.musicOn || settings.music <= 0 || audioHeld()) return;
   try { const t = actx.currentTime + .08; ['A5', 'B5', 'D6'].forEach((n, i) => voice(actx, musBus, 'harp', NOTE(n), t + i * .17, .4, .1 - i * .01)); } catch(e){}
 }
 function setTension(v){
   tension = v; const p = tensionNow(); if (p) p.setTension(v);
 }
-document.addEventListener('visibilitychange', () => { if (actx){ if (document.hidden) actx.suspend(); else if (armed) actx.resume(); } });
+document.addEventListener('visibilitychange', () => { if (actx){ if (document.hidden) actx.suspend(); else if (armed && !audioHeld()) actx.resume(); } });

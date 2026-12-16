@@ -2,7 +2,7 @@
 /* =========================================================
    COOLMATH GAMES. Only in the Coolmath build (TW_CMG=1 python3 build.py). The site's hooks, each one guarded:
    when the site's functions are missing (any other page, a test) every call here does nothing.
-   - cmgGameEvent('start') once the game is up; ('start', n) when match n begins; ('replay', n) when it is played again
+   - cmgGameEvent('start') once the game is up; ('start', n) when match or lesson n begins; ('replay', n) when a match is played again
    - cmgAdBreak() between hands and on the way back to the title, waited for before the next deal
    - the document events adBreakStart / adBreakComplete pause and mute the game, then bring it back
    ========================================================= */
@@ -36,7 +36,8 @@ const CMG = (() => {
 })();
 {
   let matchNo = 0, lastMode = null;
-  const startGame0 = startGame, playOrResume0 = playOrResume, goHome0 = goHome, deal0 = V.deal;
+  const startGame0 = startGame, playOrResume0 = playOrResume, goHome0 = goHome, deal0 = V.deal, startLesson0 = startLesson;
+  startLesson = function(){ if (!autotest){ CMG.event('start', ++matchNo); lastMode = 'lesson'; } return startLesson0.apply(this, arguments); }; // a new player's first level
   // the same kind of match started again from the result slip of the one before is that match played again
   startGame = function(mode = 'play'){
     if (!autotest){ if (S && S.turn === -1 && matchNo && mode === lastMode) CMG.event('replay', matchNo); else CMG.event('start', ++matchNo); lastMode = mode; }

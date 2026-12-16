@@ -68,7 +68,7 @@ function paintRated(el, r){
     ${up ? `<div class="rup">New tier: ${t.name}</div>` : ''}`;
   el.hidden = false;
   const num = el.querySelector('#rtNum'); let k = 0;
-  const step = () => { k++; num.textContent = Math.round(r.from + d * Math.min(1, k / 18)); if (k < 18) setTimeout(step, 40); else if (up) snd('ready'); };
+  const step = () => { k++; num.textContent = Math.round(r.from + d * Math.min(1, k / 18)); if (k < 18) setTimeout(step, 40); else if (up) snd('stamp'); };
   setTimeout(step, 300);
 }
 function netOverOnline(){ /* the last slip stays up; its buttons take you on */ }

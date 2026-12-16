@@ -8,7 +8,7 @@ const V = (() => {
 const T3 = window.THREE;
 const TW = 1, TL = 1.33, TH = 0.7, DEG = Math.PI / 180;
 let renderer = null, canvas = null, W = 1, H = 1, handH = 0, stripH = 0, rows = 1, ok = false, mode = 'none';
-let slowUntil = 0, tier = 1, qHold = 0, qF = [], fps30 = false, softGL = false, pxCap = 2, theme = null, weakGpu = false, shadowDirty = 2, driftOnly = false, lastDraw = 0;
+let slowUntil = 0, tier = 1, qHold = 0, qF = [], qBusy = false, fps30 = false, softGL = false, pxCap = 2, theme = null, weakGpu = false, shadowDirty = 2, driftOnly = false, lastDraw = 0;
 const par = { x: 0, z: 0, tx: 0, tz: 0 };
 let cos = { back: null, lamp: null, tint: 0xffffff, light: false }, settle = 0, settleV = 0, flick = 0;
 let running = false, lastT = 0, needFrame = false;
@@ -1023,13 +1023,17 @@ function frame(now){
   window.TW_busy = busy;
   // hold the frame rate: give up shadow quality first, resolution last
   // judged on the middle frame of about half a second of motion, so one slow frame (a shader being built) does not count, and a slow machine is answered in a second, not ten
-  if (busy && !window.TW_fast && raw < 1500 && window.TW_auto !== false && now > qHold && !document.hidden){
+  // the title screen's slow drift is judged too, against 30 a second (it is drawn at 30): a phone that cannot manage that steps down before the first game
+  const judged = busy || drift;
+  if (judged && qBusy !== busy){ qF = []; qBusy = busy; }
+  if (judged && !window.TW_fast && raw < 5000 && window.TW_auto !== false && now > qHold && !document.hidden){
     qF.push(raw);
-    if (qF.length >= 30 || (qF.length >= 8 && qF.reduce((a, b) => a + b, 0) > 450)){
+    const sum = qF.reduce((a, b) => a + b, 0);
+    if (qF.length >= 30 || (qF.length >= 8 && sum > 450) || (qF.length >= 3 && sum > 1500)){ // very slow frames (a second each) are answered after three, not left alone
       const mid = qF.slice().sort((a, b) => a - b)[qF.length >> 1]; qF = [];
-      if (mid > (fps30 ? 40 : 21)){ stepDown(); qHold = now + 700; }
+      if (mid > (fps30 || !busy ? 40 : 21)){ stepDown(); qHold = now + 700; }
     }
-  } else if (!busy) qF = [];
+  } else if (!judged) qF = [];
   driftOnly = drift && !busy && !needFrame;
   if (busy || needFrame || drift){ needFrame = false; requestAnimationFrame(frame); }
   else running = false;
@@ -1043,10 +1047,12 @@ function detectTier(){
   window.TW_gpu = gpu;
   weakGpu = isWeak(gpu); softGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(gpu);
   if (lowGuess() || maxTex < 4096) return 0;
-  if (mobile) return cores >= 6 && mem >= 4 ? 1 : 0;
+  if (mobile) return cores >= 6 && mem >= 4 && !weakMobile(gpu) ? 1 : 0; // most phones and tablets: the Low look, sharp enough on their small screens
   if (weakGpu || /Iris|Arc|Apple GPU|Adreno \(TM\) [3-5]/i.test(gpu) && cores <= 4) return 1;
   return cores >= 8 && mem >= 8 && maxTex >= 8192 ? 2 : 1;
 }
+/* the graphics of an everyday phone or tablet: Mali up to the G68, Adreno below the 640, PowerVR */
+const weakMobile = gpu => /Mali-(T|G[1-6]\d\b|4\d\d)|Adreno \(TM\) ([1-5]\d\d|6[0-3]\d)\b|PowerVR/i.test(gpu);
 /* graphics built into the processor of an older or cheaper laptop (Intel HD and UHD, small Radeon parts) */
 const isWeak = gpu => /Intel|Mali|PowerVR|Adreno|Radeon\(TM\) (R[2-5]|Vega [3-8]\b)|Radeon Graphics|AMD Radeon\(TM\) Graphics/i.test(gpu) && !/Iris|Arc/i.test(gpu);
 /* a slow machine, known before the table is built: software drawing, a Chromebook, two cores or little memory */
@@ -1063,7 +1069,9 @@ const PERF_KEY = 'tilewind.perf';
 function perfSaved(){ try { const o = JSON.parse(localStorage.getItem(PERF_KEY) || 'null'); return o && o.gpu === (window.TW_gpu || '') && o.w === Math.round(screen.width * (devicePixelRatio || 1)) ? o : null; } catch (e){ return null; } }
 function perfSave(){ try { localStorage.setItem(PERF_KEY, JSON.stringify({ gpu: window.TW_gpu || '', w: Math.round(screen.width * (devicePixelRatio || 1)), tier, px: pxCap, f30: fps30 })); } catch (e){} }
 const PXQ = +new URLSearchParams(location.search).get('px') || 0; // test only: ?q=0&px=1 holds a resolution
-function startPx(){ if (PXQ) return PXQ; return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : softGL ? .75 : 1; } // drawing in software (no graphics chip in use): three quarters resolution from the start
+/* the Low look's resolution: on a small sharp screen (a phone at 2x or 3x) about a laptop's worth of pixels, from 1x up to 1.5x, never the full 3x */
+function lowPx(){ const css = Math.max(1, innerWidth * innerHeight); return Math.min(devicePixelRatio || 1, Math.max(1, Math.min(1.5, Math.floor(Math.sqrt(9e5 / css) * 8) / 8))); }
+function startPx(){ if (PXQ) return PXQ; return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : softGL ? .75 : lowPx(); } // drawing in software (no graphics chip in use): three quarters resolution from the start
 /* when frames run slow: soft filtered shadows go first, then resolution a quarter step at a time down to one pixel per pixel,
    then the Low look, then an even 30 frames a second, then resolution again down to three quarters (a half when drawing in software). */
 function stepDown(){
