@@ -680,3 +680,6 @@ body.athome #veil::before{background:rgba(10,6,3,.16)}
 #ctl #bHint.nudge{animation:hintNudge .9s ease-in-out 3;--bc:var(--gold);--fc:#24180E}
 @keyframes hintNudge{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
 @media (prefers-reduced-motion:reduce){#ctl #bHint.nudge{animation:none}}
+#lesson .key{color:#24180E}
+#lesson .key.hon span{min-width:42px}
+#lesson .key.hon small{font-size:12px}

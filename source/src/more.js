@@ -34,8 +34,8 @@ async function introIdea(){
   if (S.mode !== 'play' || S.introShown || !(profile.intro >= 1 && profile.intro <= 3)) return;
   S.introShown = true;
   await settled();
-  if (profile.intro === 1) await tutSay('This is a real game, so everyone can take thrown tiles now. When you can use a tile someone throws away, buttons appear. Press <b>Pass</b> to skip it.', 'rack');
-  else if (profile.intro === 2) await tutSay('Some hands score more. Every win is worth 10 points, and each bonus doubles it. Three Dragons, or using just one suit, are bonuses.', 'rack');
+  if (profile.intro === 1) await tutSay('In a real game, any player can take a tile that someone throws away. When you can, buttons appear. Press <b>Pass</b> to skip.', 'rack');
+  else if (profile.intro === 2) await tutSay('Every win is worth 10 points, and each bonus doubles it. Bonuses include three of the same Dragon, using just one suit, or a Hidden hand: winning without taking any thrown tiles.', 'rack');
   else { if (settings.coach === 2){ settings.coach = 1; save(); } await tutSay('You know the basics now! The coach will give fewer tips. Press the light bulb any time for a hint.', 'rack'); }
 }
 

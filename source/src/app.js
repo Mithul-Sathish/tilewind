@@ -83,6 +83,7 @@ function render(){
   document.body.classList.toggle('moment', !!ui.moment);
   document.body.classList.toggle('picking', ui.mode === 'chowpick');
   // one quiet line, and the tiles you are waiting for
+  if (S.say && S.say.alive && !S.say.alive()){ S.say = null; setTimeout(sayNext, 0); } // a message about a tile goes as soon as the tile does
   let msg = acts.length ? '' : S.say && S.say.until > Date.now() ? S.say.text : (ui.coach || '');
   // while the others play, name what was just thrown so the table is easy to follow
   if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `<i class="dot" style="background:${SEAT[S.lastDiscard.from].bright}"></i>${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
@@ -205,8 +206,8 @@ document.addEventListener('click', e => {
     else {
       S.selected = id; S.selXY = q ? { x: q.x, y: q.y } : null; snd('pick');
       const x = S.players[0].hand.find(h => h.id === id);
-      const n = x ? onTable(x.t) : 0, tbl = n ? ` ${n} more ${n === 1 ? 'is' : 'are'} already face up on the table (marked in blue).` : '';
-      if (x && settings.coach && S.mode !== 'tut' && S.mode !== 'lesson') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 4200); else if (x && n) say(`${tName(x.t)}.${tbl}`, 3200); else render();
+      const n = x ? onTable(x.t) : 0, tbl = n ? ` ${n} more ${n === 1 ? 'is' : 'are'} already showing on the table, so fewer are left to draw.` : '';
+      if (x && settings.coach && S.mode !== 'tut' && S.mode !== 'lesson') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 0, { alive: () => S.selected === id }); else if (x && n) say(`${tName(x.t)}.${tbl}`, 0, { alive: () => S.selected === id }); else render();
     }
   }
 });
@@ -391,7 +392,7 @@ function homeCards(){
   const db = profile.daily[dayKey()], ri = rankInfo();
   return `<div class="hcards" style="--i:4">
     <button class="hc" id="hDaily">${db === undefined ? '<i class="hnew">New</i>' : ''}<b>Daily Hand</b><small>${db === undefined ? 'Same tiles for everyone today' : `Your best today: ${db > 0 ? '+' : ''}${db}`}</small></button>
-    <button class="hc" id="hBook"><b>Collection</b><small>${stampCount()} of ${COLLECTION.length} bonuses stamped</small></button>
+    <button class="hc" id="hBook"><b>Collection</b><small>${stampCount()} of ${COLLECTION.length} bonuses won</small></button>
     <button class="hc" id="hRank"><b>Rank: ${ri.name}</b><span class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></span><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'The top rank'}</small></button>
   </div>`;
 }
@@ -534,8 +535,14 @@ function drawTab(){
     el.querySelectorAll('[data-sl]').forEach(i => i.oninput = () => { settings[i.dataset.sl] = +i.value; if (+i.value > 0) settings[i.dataset.sl + 'On'] = true; save(); arm(); setVolumes(); refreshAudioButtons(); if (i.dataset.sl === 'sfx') snd('place'); });
   }
 }
+/* small cards in the corner: one at a time, each up long enough to read */
+const toastQ = [];
 function toast(title, body){
   if (autotest) return;
-  const t = document.createElement('div'); t.className = 'toast paper'; t.innerHTML = `<b>${title}</b>${body}`;
-  $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3500);
+  toastQ.push([title, body]); if (toastQ.length === 1) toastShow();
+}
+function toastShow(){
+  const [title, body] = toastQ[0], ms = Math.max(3500, readMs(title + ' ' + body));
+  const t = document.createElement('div'); t.className = 'toast paper'; t.style.animationDuration = ms + 'ms'; t.innerHTML = `<b>${title}</b>${body}`;
+  $('#toasts').appendChild(t); setTimeout(() => { t.remove(); toastQ.shift(); if (toastQ.length) toastShow(); }, ms);
 }
