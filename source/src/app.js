@@ -84,7 +84,7 @@ function render(){
   document.body.classList.toggle('picking', ui.mode === 'chowpick');
   // one quiet line, and the tiles you are waiting for
   if (S.say && S.say.alive && !S.say.alive()){ S.say = null; setTimeout(sayNext, 0); } // a message about a tile goes as soon as the tile does
-  let msg = acts.length ? '' : S.say && S.say.until > Date.now() ? S.say.text : (ui.coach || '');
+  let msg = acts.length ? '' : S.say && S.say.until > Date.now() ? S.say.text : S.callout ? '' : (ui.coach || ''); // a tip bubble already says what the turn line would
   // while the others play, name what was just thrown so the table is easy to follow
   if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `${faceHTML(S.lastDiscard.from, 'idle', 'xs')}${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
   swapFade($('#coach'), msg || '');
@@ -159,20 +159,22 @@ function renderOpps(){
 }
 function placeCallout(){
   const el = $('#callout'), c = S && S.callout;
+  document.body.classList.toggle('tipup', !!c);
   if (!c){ fadeHide(el); el._k = ''; return; }
   const was = el.hidden || el.classList.contains('fading'); fadeShow(el);
   const k = c.text + !!c.more;
   if (el._k !== k){ el._k = k; el.innerHTML = `<p>${c.text}</p>${c.more ? '<button class="tbtn prime" data-more>Continue</button>' : ''}`; if (!was){ el.classList.remove('renew'); void el.offsetWidth; el.classList.add('renew'); } }
-  const cs = getComputedStyle(document.documentElement), hh = parseFloat(cs.getPropertyValue('--handH')) || 0, sh = parseFloat(cs.getPropertyValue('--stripH')) || 0;
-  let x = innerWidth / 2, bottom = hh + sh + 14;
-  if (c.at === 'tile' && innerWidth >= 720){ const p = V.handXY(c.id); if (p){ x = p.x; bottom = innerHeight - p.y + 12; } }
-  else if (c.at === 'tile') bottom = hh + sh + 6;
+  // the bubble always sits above your name plate and the strip, so it never covers the turn line, the helper chip or
+  // the plate; a thin stem with an arrow reaches down to the exact tile it is about
+  const hh = cssPx('--handH'), sh = cssPx('--stripH'), above = Math.max(hh + sh + 8, innerHeight - plaqueTop() + 6);
+  let ax = innerWidth / 2, bottom = above, stem = 0;
+  if (c.at === 'tile'){ const p = V.handXY(c.id); if (p){ ax = p.x; stem = Math.max(0, p.y - (innerHeight - above) - 16); } }
   else if (c.at === 'actions'){ const bar = $('#actions .cbar:not(.actout)') || $('#actions .cbar'), top = Math.min(bar ? bar.getBoundingClientRect().top : innerHeight - hh - sh, plaqueTop()); bottom = innerHeight - top + 10; }
-  else if (c.at === 'ghosts'){ x = Math.min(innerWidth / 2, 190); bottom = hh + sh + 8; }
-  else if (c.at === 'rack') bottom = hh + sh * .5;
-  const w = Math.min(320, innerWidth - 24); x = Math.max(12 + w / 2, Math.min(innerWidth - 12 - w / 2, x));
-  el.style.width = w + 'px'; el.style.left = (x - w / 2) + 'px'; el.style.bottom = bottom + 'px';
-  if (c.more){ const b = el.querySelector('[data-more]'); if (b && !document.activeElement.closest('#callout')) b.focus({ preventScroll:true }); }
+  else if (c.at === 'ghosts'){ const g = $('#ghosts'), r = g && g.getBoundingClientRect(); if (r && r.width) ax = r.left + Math.min(r.width / 2, 60); }
+  const w = Math.min(340, innerWidth - 24), left = Math.max(12, Math.min(innerWidth - 12 - w, ax - w / 2));
+  el.style.width = w + 'px'; el.style.left = left + 'px'; el.style.bottom = bottom + 'px';
+  el.style.setProperty('--ax', Math.max(18, Math.min(w - 18, ax - left)) + 'px'); el.style.setProperty('--stem', stem + 'px');
+  if (c.more){ const b = el.querySelector('[data-more]'); if (b && !document.activeElement.closest('#callout') && !overlayOpen()) b.focus({ preventScroll:true }); }
 }
 
 /* a call, painted across the table in the caller's colour */
@@ -214,6 +216,7 @@ function explainHit(hit){
 
 document.addEventListener('click', e => {
   if (!S) return;
+  if (e.target.closest('#overlayRoot, #toasts')) return; // the menus and books work even while a tip is waiting
   if (e.target.closest('[data-more]') || (S.ui && S.ui.mode === 'read' && !e.target.closest('button, canvas'))){ if (S.ui && S.ui.mode === 'read') S.ui.resolve(); return; }
   const actBtn = e.target.closest('[data-act]');
   if (actBtn && S.ui && S.ui.actions){ const a = S.ui.actions[+actBtn.dataset.act]; if (!a) return; S.showRec = false; if (!a.value) snd('pick'); S.ui.resolve(a.value); return; }
@@ -242,7 +245,7 @@ document.addEventListener('keydown', e => {
   if (!S || $('#screen-game').hidden || overlayOpen()) return;
   if (e.target.closest && e.target.closest('input')) return;
   const k = e.key.toLowerCase();
-  if (S.ui && S.ui.mode === 'read'){ if (k === 'enter' || k === ' '){ e.preventDefault(); S.ui.resolve(); } return; }
+  if (S.ui && S.ui.mode === 'read'){ if (k === 'enter' || k === ' '){ e.preventDefault(); S.ui.resolve(); } else if (k === 'm' || k === 'escape') openMenu(); return; }
   if (k === 'h'){ hint(); return; }
   if (k === 'f'){ $('#bPace').click(); return; }
   if (k === 't'){ $('#bView').click(); return; }
@@ -437,7 +440,6 @@ const PANEL = { settings: 'Settings', rules: 'How to play' };
 function closeBook(){ closeOverlay(); if (S) render(); else renderHome(true); }
 /* one menu button holds everything used now and then */
 function openMenu(){
-  if (S && S.ui && S.ui.mode === 'read') return;
   if (overlayEl('.slip')) return;
   const inGame = !!S, net = inGame && S.mode === 'net', db = profile.daily[dayKey()];
   const root = setOverlay(`<div class="overlay"><div class="menu paper" role="dialog" aria-modal="true" aria-label="Menu">
@@ -473,7 +475,6 @@ function confirmQuit(root){
 }
 function openBook(tab){
   if (tab === 'menu') return openMenu();
-  if (S && S.ui && S.ui.mode === 'read') return;
   if (overlayEl('.slip')) return;
   bookTab = tab || bookTab; ensureTiles(); if (S && V.tableView) V.setTableView(false);
   const single = PANEL[bookTab];

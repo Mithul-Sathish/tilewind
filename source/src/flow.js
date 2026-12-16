@@ -593,12 +593,14 @@ async function tutIntro(){
   await tutSay('These are your tiles: 13, plus the new tile on the right that you just drew. Remember: you win with 4 sets and 1 pair.', 'rack');
   await tutSay('Good start! You already have two Chows: 1-2-3 of Characters and 4-5-6 of Dots.', 'rack');
 }
+/* a wrong tap during a tip is answered inside the same bubble, so the answer can never hide under it */
+function tipSays(text){ if (S && S.callout){ S.callout = Object.assign({}, S.callout, { text }); render(); } else say(text); }
 function tutTurn(so){
   const me = S.players[0];
   if (so.win) return { callout:{ at:'actions', text:'You drew the 6 of Bamboo, and it finishes your hand! Press <b>Win!</b>' } };
-  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyMsg: 'Not that one. Throw away the West Wind.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
+  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyFn: () => tipSays(`Not that one! Throw away the West Wind (西) the arrow points to: tap it twice, or drag it up.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
   const n = me.hand.find(x => x.t === 30);
-  return { only: n.id, onlyMsg: 'Not that one. Throw away the North Wind.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Your three Red Dragons are a Pung, so they sit face up. After taking a tile, you throw one away. Throw away the North Wind.' } };
+  return { only: n.id, onlyFn: () => tipSays(`Not that one! Throw away the North Wind (北) the arrow points to.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Your three Red Dragons are a Pung, so they sit face up. After taking a tile, you throw one away. Throw away the North Wind.' } };
 }
 
 /* ---------------- the end of a hand ---------------- */
