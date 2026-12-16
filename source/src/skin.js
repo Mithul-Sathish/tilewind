@@ -79,3 +79,25 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   if ($('#screen-home') && !$('#screen-home').hidden && !overlayOpen() && (e.key === 'Enter' || e.key === ' ') && !(e.target.closest && e.target.closest('button, input'))){ const b = $('#hPlay'); if (b){ e.preventDefault(); b.click(); } }
 });
+
+/* inside a game site's frame, scrolling keys that the game does not use would scroll the site's page instead, and the game slides
+   out of view. They are stopped here, unless the focus is in a text field or in a panel that can itself scroll that way. */
+{
+  const KEYS = { ArrowUp: -1, ArrowDown: 1, PageUp: -1, PageDown: 1, Home: -1, End: 1, ' ': 1, ArrowLeft: 0, ArrowRight: 0 };
+  const canScroll = (el, dir) => {
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement){
+      const cs = getComputedStyle(el);
+      if (!/(auto|scroll)/.test(cs.overflowY) || el.scrollHeight <= el.clientHeight + 1) continue;
+      if (dir < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+    }
+    return false;
+  };
+  window.addEventListener('keydown', e => {
+    if (e.defaultPrevented || !(e.key in KEYS) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (e.key === ' ' && t && t.closest && t.closest('button, a, [role="option"], [tabindex]')) return; // Space presses the focused control: the browser does that, not a scroll
+    if (KEYS[e.key] && canScroll(t, KEYS[e.key] * (e.shiftKey && e.key === ' ' ? -1 : 1))) return;
+    e.preventDefault();
+  });
+}
