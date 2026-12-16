@@ -469,6 +469,20 @@ function buildTable(){
     d.add(body, face); d.visible = false; scene.add(d); dealerDisc = d;
   }
 }
+/* a computer player's portrait for its plaque: the SVG from the characters, drawn into a picture once per seat and kept.
+   A real person at a table with friends keeps their own name and no portrait */
+const FACES = {};
+function plaqueFace(s){
+  if (!s || !window.TW_chars || !S || !S.players[s]) return null;
+  const C = window.TW_chars, c = C.CHARS[s];
+  if (!c || S.players[s].name !== c.short) return null;
+  const f = FACES[s];
+  if (f) return f.ok ? f.img : null;
+  const img = new Image(), rec = FACES[s] = { img, ok: false };
+  img.onload = () => { rec.ok = true; const P = plaques[s]; if (P){ P.bgKey = ''; P.key = ''; if (S && mode === 'game') drawPlaque(s); wake(); } };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(C.charOf(s).svg('idle').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" '));
+  return null;
+}
 function drawPlaque(s){
   const P = plaques[s], p = S.players[s], w = (s - S.dealer + 4) % 4, portrait = W < H * .9, on = S.turn === s;
   P.s = s; if (P.shown == null || P.who !== p.name) P.shown = p.score; P.who = p.name; P.target = p.score;
@@ -481,7 +495,7 @@ function drawPlaque(s){
   g.setTransform(ps, 0, 0, ps, 0, 0);
   // v11: an ebony plate set in brass, the name and score gilded, the seat's colour only on a small lacquer seal
   // the plate, the grain and the seal are drawn once for each wind and kept: while a score counts only the lettering is drawn again
-  const bk = w + ':' + P.c.width;
+  const face = plaqueFace(s), bk = w + ':' + P.c.width + ':' + (face ? s : '');
   if (P.bgKey !== bk){
     const b = P.bg || (P.bg = document.createElement('canvas')); b.width = P.c.width; b.height = P.c.height; const bg = b.getContext('2d'); bg.setTransform(ps, 0, 0, ps, 0, 0);
     bg.fillStyle = '#16110D'; bg.fillRect(0, 0, 1024, 160);
@@ -489,14 +503,16 @@ function drawPlaque(s){
     bg.strokeStyle = 'rgba(214,180,106,.55)'; bg.lineWidth = 3; bg.strokeRect(8, 8, 1008, 144);
     bg.fillStyle = a.lac; bg.fillRect(22, 22, 116, 116);
     bg.fillStyle = '#F4EAD5'; bg.textBaseline = 'middle'; bg.font = "92px TWbrush"; bg.textAlign = 'center'; bg.fillText(WIND_HAN[w], 80, 84);
+    if (face){ bg.save(); bg.beginPath(); bg.arc(214, 80, 60, 0, 7); bg.closePath(); bg.fillStyle = 'rgba(214,180,106,.7)'; bg.fill(); bg.beginPath(); bg.arc(214, 80, 56, 0, 7); bg.clip(); bg.drawImage(face, 158, 24, 112, 112); bg.restore(); } // the player's portrait beside the wind
     P.bgKey = bk;
   }
   g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(P.bg, 0, 0); g.setTransform(ps, 0, 0, ps, 0, 0);
   g.textBaseline = 'middle';
   const gold = on ? '#F2D58E' : '#CFAE66';
-  g.fillStyle = gold; g.font = "600 74px TWdisplay"; g.textAlign = 'left'; g.fillText(s === 0 ? 'You' : p.name, 170, 86, 440);
+  const nx = face ? 298 : 170;
+  g.fillStyle = gold; g.font = "600 74px TWdisplay"; g.textAlign = 'left'; g.fillText(s === 0 ? 'You' : p.name, nx, 86, 610 - nx);
   g.font = "600 104px TWdisplay"; g.textAlign = 'right'; g.fillText(String(P.shown), 992, 88);
-  if (on){ g.fillStyle = gold; g.fillRect(170, 132, 120, 5); }
+  if (on){ g.fillStyle = gold; g.fillRect(nx, 132, 120, 5); }
   P.tex.needsUpdate = true; plaqueLight(s); // the gilt carries a little self-light so the far plaque still reads under the lamp; the seat to play glows
 }
 function drawMarker(force){
