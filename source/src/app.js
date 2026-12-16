@@ -63,23 +63,27 @@ function render(){
   const one = (x, extra) => `<button class="tile ${extra}" data-id="${x.id}" role="option" tabindex="${canDiscard || ui.mode === 'chowpick' ? 0 : -1}" aria-label="${tName(x.t)}" aria-selected="${S.selected === x.id}"></button>`;
   hand.innerHTML = S.turn === -1 ? '' : ord.ids.map((id, i) => one(byId.get(id), i >= ord.ids.length - ord.loose ? 'drawn' : '')).join('');
   if (focusedId){ const f = hand.querySelector(`[data-id="${focusedId}"]`); if (f) f.focus(); }
-  // calls: a quiet row at the table edge. Pass and every call are the same size; nothing is chosen for you
+  // the action bar: the tile on offer, then one button per choice. Each button shows the set it makes and,
+  // in small type, what it does for you; nothing else is printed above it, so nothing stacks up
   const acts = ui.actions || [], lvl = ui.level || callLevel(), showRec = (lvl === 'guided' && settings.coach === 2) || S.showRec || S.mode === 'tut';
-  const whys = acts.filter(a => a.why && (a.kind !== 'pass' || acts.length === 1)), distinct = new Set(whys.map(a => a.why)), why = (distinct.size > 1 && lvl !== 'guided' ? whys.map(a => `<div>${a.label}: ${a.why.replace(/^./, m => m.toLowerCase())}</div>`) : [...distinct].map(w => `<div>${w}</div>`)).join('');
-  const noteUp = !!(S.callout && S.callout.at === 'actions'); // a note above the buttons already explains them
-  const key = acts.map(a => a.label + (a.why || '')).join('|') + showRec + lvl + ui.mode + noteUp;
+  const head = acts.length && ui.head ? ui.head : null;
+  const key = acts.map(a => a.label + (a.sub || []).join() + (a.tiles || []).join() + (showRec && a.rec)).join('|') + lvl + ui.mode + (head ? head.t + head.text : '');
   const box = $('#actions');
   if (box._k !== key){
     box._k = key;
     box.className = 'lv-' + lvl + (ui.mode === 'claim' ? ' claim' : '');
     // the old row fades where it stood; the new buttons rise in one after another, 30 ms apart
     [...box.children].forEach(c => { if (c.classList.contains('leaving')) return; c.classList.add('actout'); leave(c, 150); });
-    if (acts.length) box.insertAdjacentHTML('beforeend', (why && ui.mode === 'claim' && !noteUp ? `<div class="whyline">${why}</div>` : '') + `<div class="calls">${acts.map((a, i) => `<button class="call k-${a.kind} ${showRec && a.rec ? 'rec' : ''}" data-act="${i}" style="--i:${i}"><span class="lb">${a.label}</span>${a.key && a.key.length === 1 && a.key !== ' ' ? `<kbd>${a.key.toUpperCase()}</kbd>` : a.key === ' ' ? '<kbd>Space</kbd>' : ''}</button>`).join('')}</div>`);
+    const kb = a => a.key && a.key.length === 1 && a.key !== ' ' ? `<kbd>${a.key.toUpperCase()}</kbd>` : a.key === ' ' ? '<kbd>Space</kbd>' : '';
+    if (acts.length) box.insertAdjacentHTML('beforeend', `<div class="cbar">${head ? `<div class="offer">${tileHTML(head.t)}<span><small>${head.text}</small><b>${head.name}</b></span></div>` : ''}<div class="calls">${acts.map((a, i) =>
+      `<button class="call k-${a.kind} ${showRec && a.rec ? 'rec' : ''}" data-act="${i}" style="--i:${i}"><span class="lb">${a.label}${a.tiles ? `<span class="pv">${a.tiles.map(t => tileHTML(t)).join('')}</span>` : ''}</span>${(a.sub || []).map(x => `<small>${x}</small>`).join('')}${kb(a)}${showRec && a.rec ? '<i class="tipb">Tip</i>' : ''}</button>`).join('')}</div></div>`);
   }
+  document.body.classList.toggle('acting', acts.length > 0);
+  placeActions();
   document.body.classList.toggle('moment', !!ui.moment);
   document.body.classList.toggle('picking', ui.mode === 'chowpick');
   // one quiet line, and the tiles you are waiting for
-  let msg = S.say && S.say.until > Date.now() ? S.say.text : (ui.coach || '');
+  let msg = acts.length ? '' : S.say && S.say.until > Date.now() ? S.say.text : (ui.coach || '');
   // while the others play, name what was just thrown so the table is easy to follow
   if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `<i class="dot" style="background:${SEAT[S.lastDiscard.from].bright}"></i>${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
   swapFade($('#coach'), msg || '');
@@ -87,18 +91,45 @@ function render(){
   if (S.turn !== -1 && S.mode !== 'lesson'){
     if (me.hand.length % 3 === 1) S.waits = myWaits();
     const w = S.waits || [];
-    if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near">Win with</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
-    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim">${st + 1} tiles to win</span>`; }
+    if (V.dealing()) g = '';
+    else if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near ready">Ready! Win with</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
+    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim"><b>${st + 1}</b> tiles from winning</span>`; }
   }
   swapFade($('#ghosts'), g);
   $('#bSort').hidden = !manualRack();
   $('#bReact').hidden = S.mode !== 'net';
-  renderRecent(); placeTags();
+  renderRecent(); placeTags(); handPill();
   const tense = S.turn !== -1 && (S.wasReady || S.wall.length < 16) ? 1 : 0;
   if (tense !== tenseNow){ tenseNow = tense; setTension(tense); }
   V.sync();
   placeCallout();
   if (S.mode === 'net'){ NET.push(); drawTimer(); }
+}
+const cssPx = n => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)) || 0;
+/* the top edge of your own name plate on screen (it sits on the table just above the strip) */
+function plaqueTop(){ const q = S && S.mode !== 'lesson' ? V.plaqueXY(0) : null; return q ? q.y - 18 : innerHeight - cssPx('--handH') - cssPx('--stripH'); }
+/* the action bar lives in the strip between your name plate and your rack. On a narrow phone the strip is full,
+   so the bar sits just above the plate instead. Either way it never covers the plate. */
+function placeActions(){
+  const box = $('#actions'); if (!box) return;
+  const hh = cssPx('--handH'), sh = cssPx('--stripH');
+  if (innerWidth >= 720) box.style.bottom = (hh + 2) + 'px';
+  else box.style.bottom = Math.max(hh + sh + 6, innerHeight - plaqueTop() + 6) + 'px';
+}
+/* where the hand stands: which hand of the game, and how many tiles are left to draw */
+function handPill(){
+  const el = $('#hpill'); if (!el) return;
+  const on = S && S.turn !== -1 && S.mode !== 'lesson' && S.wall && !V.dealing();
+  if (!on){ if (!el.hidden) fadeHide(el); el._k = ''; return; }
+  const n = S.wall.length, many = S.totalHands > 1, k = n + ':' + S.handNo + ':' + S.totalHands;
+  if (el._k !== k){
+    el._k = k;
+    el.innerHTML = `${many ? `<span><b>Hand ${S.handNo + 1}</b> of ${S.totalHands}</span><i></i>` : ''}<span><b>${n}</b> ${n === 1 ? 'tile' : 'tiles'} left</span><u style="--f:${Math.max(0, Math.min(1, n / 90)).toFixed(3)}"></u>`;
+    el.classList.toggle('low', n < 20);
+  }
+  fadeShow(el);
+  // the plate of the player across sits at the top middle on some screens: then the pill moves beside the menu button
+  const q = V.plaqueXY(2); el.classList.toggle('side', !!q && q.y < 70);
 }
 function placeCallout(){
   const el = $('#callout'), c = S && S.callout;
@@ -110,7 +141,7 @@ function placeCallout(){
   let x = innerWidth / 2, bottom = hh + sh + 14;
   if (c.at === 'tile' && innerWidth >= 720){ const p = V.handXY(c.id); if (p){ x = p.x; bottom = innerHeight - p.y + 12; } }
   else if (c.at === 'tile') bottom = hh + sh + 6;
-  else if (c.at === 'actions') bottom = hh + sh + 92;
+  else if (c.at === 'actions'){ const bar = $('#actions .cbar:not(.actout)') || $('#actions .cbar'), top = Math.min(bar ? bar.getBoundingClientRect().top : innerHeight - hh - sh, plaqueTop()); bottom = innerHeight - top + 10; }
   else if (c.at === 'ghosts'){ x = Math.min(innerWidth / 2, 190); bottom = hh + sh + 8; }
   else if (c.at === 'rack') bottom = hh + sh * .5;
   const w = Math.min(320, innerWidth - 24); x = Math.max(12 + w / 2, Math.min(innerWidth - 12 - w / 2, x));
@@ -209,6 +240,13 @@ document.addEventListener('keydown', e => {
 $('#hand').addEventListener('focusin', e => { const t = e.target.closest('.tile'); V.setFocus(t ? +t.dataset.id : null); });
 $('#hand').addEventListener('focusout', () => V.setFocus(null));
 $('#bHint').onclick = hint;
+/* tap the helper chip to hear what it means */
+$('#ghosts').addEventListener('click', () => {
+  if (!S || S.turn === -1) return;
+  const w = S.waits || [];
+  if (w.length && S.wasReady) say('You are 1 tile from winning. Any of these tiles would finish your hand. The number on each says how many copies are still hidden.', 5200);
+  else { const st = stepsToWin(); if (st > 0) say(`You need ${st + 1} more good tiles to finish your hand. Keep tiles that make sets, and throw away the rest.`, 5200); }
+});
 const PACE_NAME = { relaxed:'Relaxed', normal:'Normal', fast:'Fast' };
 $('#bPace').onclick = () => { const o = ['relaxed', 'normal', 'fast']; settings.pace = o[(o.indexOf(settings.pace) + 1) % 3]; save(); snd('pick'); if (S){ say(`Game speed: ${PACE_NAME[settings.pace]}.`, 1400); render(); } };
 $('#bView').onclick = () => onTableView(!V.tableView);
@@ -310,7 +348,7 @@ function showScreen(name){
   document.body.classList.toggle('athome', name === 'home');
   if (name !== screenNow){ screenNow = name; V.setMode(name); }
 }
-function goHome(keepTable){ if (!keepTable && NET.active()) NET.leave(); token++; S = null; LS = null; $('#lesson').hidden = true; document.body.classList.remove('inlesson', 'picking'); hideInfo(); tenseNow = -1; setTension(0); closeOverlay(); [...$('#strokes').children].forEach(c => leave(c, 200)); document.body.classList.remove('moment'); renderHome(); showScreen('home'); }
+function goHome(keepTable){ if (!keepTable && NET.active()) NET.leave(); token++; S = null; LS = null; $('#lesson').hidden = true; document.body.classList.remove('inlesson', 'picking'); hideInfo(); tenseNow = -1; setTension(0); closeOverlay(); [...$('#strokes').children].forEach(c => leave(c, 200)); document.body.classList.remove('moment', 'acting'); renderHome(); showScreen('home'); }
 
 const LENGTHS = [[1, 'One hand', 'One hand'], [4, 'Four hands', 'Four hands'], [16, 'Sixteen hands', 'Sixteen hands, a full game']];
 /* the title screen: the name, one big Play, three small round buttons, and sound in the corner */
