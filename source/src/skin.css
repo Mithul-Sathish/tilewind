@@ -483,3 +483,7 @@ svg.ic{stroke-width:2}
 #lesson .key small{font-size:14px;margin-top:2px}
 #lesson .lt{line-height:1.35}
 #callout p b{font-weight:700}
+table.cmp.pts{min-width:0}
+table.cmp.pts td:last-child,table.cmp.pts th:last-child{white-space:nowrap;text-align:right;padding-right:0;padding-left:10px}
+@media (max-width:560px){ table.cmp{min-width:0} table.cmp .row .tile{--w:20px} table.cmp td{padding-right:6px} }
+table.cmp .row{flex-wrap:nowrap}

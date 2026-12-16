@@ -842,7 +842,7 @@ function mistake(id){
 }
 function tryDiscard(id){
   const ui = S && S.ui; if (!ui || ui.mode !== 'discard') return false;
-  if (ui.only != null && ui.only !== id){ V.nudge(id); snd('nope'); say(ui.onlyMsg || 'Not that one yet. Throw away the tile the note points to.'); return false; }
+  if (ui.only != null && ui.only !== id){ V.nudge(id); snd('nope'); if (ui.onlyFn) ui.onlyFn(); else say(ui.onlyMsg || 'Not that one yet. Throw away the tile the note points to.'); return false; }
   if (settings.coach === 1 && S.mode !== 'tut' && S.mode !== 'lesson' && S.warned !== id){
     const w = mistake(id);
     if (w){ S.warned = id; S.selected = id; V.nudge(id); snd('nope'); say(w + ' Tap it again if you still want to throw it.', 3600); return false; }
@@ -879,9 +879,9 @@ async function tutIntro(){
 function tutTurn(so){
   const me = S.players[0];
   if (so.win) return { callout:{ at:'actions', text:'You drew the 6 of Bamboo, and it finishes your hand! Press <b>Win!</b>' } };
-  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyMsg: 'Not that one. Throw away the West Wind the note points to.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
+  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyMsg: 'Not that one. Throw away the West Wind.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
   const n = me.hand.find(x => x.t === 30);
-  return { only: n.id, onlyMsg: 'Not that one. Throw away the North Wind the note points to.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Your three Red Dragons are a Pung, so they sit face up. After taking a tile, you throw one away. Throw away the North Wind.' } };
+  return { only: n.id, onlyMsg: 'Not that one. Throw away the North Wind.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Your three Red Dragons are a Pung, so they sit face up. After taking a tile, you throw one away. Throw away the North Wind.' } };
 }
 
 /* ---------------- the end of a hand ---------------- */
@@ -1031,11 +1031,11 @@ function resultSlip(w, parts, x){
   const winT = () => { const h = win && w.ctx && w.ctx.winId != null ? typeById(w.ctx.winId) : null; return h == null ? 'tile' : tName(h); };
   let title, lead, fed = '';
   const thrower = win && !w.selfDrawn ? S.players[w.ctx.from].name : '';
-  if (!win){ title = 'No winner'; lead = 'The wall ran out of tiles before anyone won. Nobody pays.'; }
-  else if (mine){ title = 'You win!'; lead = w.selfDrawn ? `You drew the winning tile yourself, so each player pays you ${w.val} points.` : `${thrower} threw away your winning tile, so ${thrower} pays you double: ${w.val * 2} points.`; }
+  if (!win){ title = 'No winner'; lead = 'The wall ran out of tiles before anyone won. Nobody wins or loses points.'; }
+  else if (mine){ title = 'You win!'; lead = w.selfDrawn ? `You drew the winning tile yourself, so you win ${w.val} points from each player.` : `${thrower} threw away your winning tile, so you win double points from ${thrower}: ${w.val * 2}.`; }
   else {
     title = name + ' wins';
-    lead = w.selfDrawn ? `${name} drew the winning tile, so each player pays ${name} ${w.val} points.` : w.ctx.from === 0 ? `Your ${winT()} was ${name}'s winning tile, so you pay double: ${w.val * 2} points.` : `${thrower} threw away ${name}'s winning tile, so ${thrower} pays double: ${w.val * 2} points.`;
+    lead = w.selfDrawn ? `${name} drew the winning tile, so each player loses ${w.val} points.` : w.ctx.from === 0 ? `Your ${winT()} was ${name}'s winning tile, so you lose double points: ${w.val * 2}.` : `${thrower} threw away ${name}'s winning tile, so ${thrower} loses double points: ${w.val * 2}.`;
     const fedTs = x.fedTs || S.fed.filter(f => f.by === w.pi).map(f => f.t);
     if (!x.fedTs && !w.selfDrawn && w.ctx.from === 0){ const t = typeById(w.ctx.winId); if (t != null) fedTs.push(t); }
     fed = `<div class="fed"><span>${fedTs.length ? `Tiles you threw that ${name} used:` : `${name} used none of your tiles.`}</span>${fedTs.map(t => tileHTML(t)).join('')}</div>`;

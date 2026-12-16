@@ -87,8 +87,8 @@ function render(){
   if (S.turn !== -1 && S.mode !== 'lesson'){
     if (me.hand.length % 3 === 1) S.waits = myWaits();
     const w = S.waits || [];
-    if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near">You win with</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
-    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim">${st + 1} tiles from winning</span>`; }
+    if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near">Win with</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
+    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim">${st + 1} tiles to win</span>`; }
   }
   swapFade($('#ghosts'), g);
   $('#bSort').hidden = !manualRack();
@@ -174,7 +174,7 @@ document.addEventListener('click', e => {
       S.selected = id; S.selXY = q ? { x: q.x, y: q.y } : null; snd('pick');
       const x = S.players[0].hand.find(h => h.id === id);
       const n = x ? onTable(x.t) : 0, tbl = n ? ` ${n} more ${n === 1 ? 'is' : 'are'} already face up on the table (marked in blue).` : '';
-      if (x && settings.coach && S.mode !== 'tut') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 4200); else if (x && n) say(`${tName(x.t)}.${tbl}`, 3200); else render();
+      if (x && settings.coach && S.mode !== 'tut' && S.mode !== 'lesson') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 4200); else if (x && n) say(`${tName(x.t)}.${tbl}`, 3200); else render();
     }
   }
 });

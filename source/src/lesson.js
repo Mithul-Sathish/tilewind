@@ -32,14 +32,24 @@ function lessonCard(){
   lt.classList.toggle('ok', !!LS.done); swapFade(lt, LS.status || d.task || '');
   b.querySelector('[data-lnext]').disabled = !(LS.done || d.free);
 }
-function lessonStatus(text, done){ if (!LS) return; LS.status = text; if (done){ LS.done = true; snd('place'); } lessonCard(); }
+function lessonStatus(text, done){ if (!LS) return; LS.status = text; if (done){ LS.done = true; snd('place'); } lessonCard(); fitLay(); }
+/* the card must never cover a tile: if the lowest edge of the card reaches the far edge of any tile on the cloth,
+   every tile (and the gap a tile will drop into) moves toward the player until there is room. Only ever down. */
+function fitLay(){
+  if (!LS || !S || !S.lay || !S.lay.length) return;
+  const card = $('#lesson'); if (!card || card.hidden) return;
+  const bottom = card.getBoundingClientRect().bottom + 24, all = S.lay.concat(LS.def.hole ? [LS.def.hole] : []);
+  const top = dz => Math.min(...all.map(L => V.pointXY(L.x, L.z + dz - .75 * (L.s || 1), (L.lift || 0) + .3).y));
+  let dz = 0; while (top(dz) < bottom && dz < 4) dz += .2;
+  if (dz){ all.forEach(L => L.z += dz); LS.def.shift = (LS.def.shift || 0) + dz; render(); }
+}
 function lessonStep(def){
   return new Promise((res, rej) => {
     const my = token;
     LS = { def, done: false, status: '', res: () => { if (my !== token) rej(ABORT); else res(); }, my };
     S.lay = []; S.selected = null; S.lastDiscard = null; S.newest = null; S.ui = {};
     def.enter && def.enter();
-    lessonCard(); render();
+    lessonCard(); render(); setTimeout(() => { if (LS && LS.def === def) fitLay(); }, 900); // after the camera settles
   });
 }
 function lessonTap(hit){
@@ -86,7 +96,7 @@ async function runLesson(){
     /* 1. the goal, shown before anything else: a finished winning hand */
     await lessonStep({ n: 1, title: 'How to win', text: 'Mahjong is a tile game for four players. To win, be the first to collect 4 sets and 1 pair: 14 tiles in all.',
       task: 'Find the pair: tap one of the two tiles that match.',
-      enter(){ S.lay = lessonRow([0,1,2, 13,14,15, 24,24,24, 31,31,31, 27,27], .6, 1.05, [2, 5, 8, 11]); },
+      enter(){ const r1 = lessonRow([0,1,2, 13,14,15, 24,24,24], 0, 1.1, [2, 5]), r2 = lessonRow([31,31,31, 27,27], 2.2, 1.1, [2]); S.lay = r1.concat(r2); },
       tap(L){
         if (LS.done) return;
         if (L.t === 27){ S.lay.filter(x => x.t === 27).forEach(x => x.lift = .45); render(); lessonStatus('Yes! Those two East Winds are the pair. The other 12 tiles make 4 sets of three.', true); }
@@ -126,7 +136,7 @@ async function runLesson(){
     await lessonStep({ n: 6, title: 'Winds and Dragons', text: 'These tiles have no numbers. There are 4 Winds and 3 Dragons, and each one only matches copies of itself.',
       task: 'Find the tile in the row that matches the raised tile.',
       enter(){ this.targets = [28, 32]; this.k = 0; this.lay(); },
-      lay(){ const tg = this.targets[this.k]; S.lay = lessonRow(honors, 2.6).concat([{ id: lid(tg, 3), t: tg, x: 0, z: -.4 + LZ, s: 1.3, lift: .5, held: true }]); render(); },
+      lay(){ const tg = this.targets[this.k], dz = this.shift || 0; S.lay = lessonRow(honors, 2.6 + dz).concat([{ id: lid(tg, 3), t: tg, x: 0, z: -.4 + LZ + dz, s: 1.3, lift: .5, held: true }]); render(); },
       tap(L){
         if (LS.done) return;
         if (L.held){ lessonStatus(`The raised tile is the ${tName(L.t)}. Find the same tile in the row below it.`); return; }
@@ -175,7 +185,7 @@ async function runLesson(){
       },
       async throwIt(){
         const west = me.hand.find(x => x.t === 29);
-        const v = await waitHuman({ mode: 'discard', actions: [], coach: '', only: west.id, onlyMsg: 'Not that one. Throw away the West Wind: 西' });
+        const v = await waitHuman({ mode: 'discard', actions: [], coach: '', only: west.id, onlyFn: () => lessonStatus('Not that one. Throw away the West Wind (西): tap it twice, or drag it up.') });
         const x = removeById(me, v.id); me.drawnId = null; me.discards.push(x); S.lastDiscard = { id: x.id, from: 0 };
         LS.def.allow = { arrange: true }; render(); await V.whenLanded(x.id);
         lessonStatus('Well done! You drew one and threw one, so you still have 13 tiles.', true);

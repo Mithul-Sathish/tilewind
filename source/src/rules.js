@@ -5,14 +5,14 @@ const T = (...ts) => rowHTML(ts);
 const LESSONS = [
   { title:'How to win', body:() => `
     <p class="big">Be the first to collect 4 sets and 1 pair. That's 14 tiles.</p>
-    ${rowHTML([0,1,2,null,13,14,15,null,24,24,24,null,31,31,31,null,27,27])}
+    ${rowHTML([0,1,2,null,13,14,15,null,24,24,24])}${rowHTML([31,31,31,null,27,27])}
     <p>Four players take turns. On your turn, you draw one tile, then throw one tile away. Keep the tiles that help you make sets.</p>
     <div class="tbl-wrap"><table class="cmp">
       <tr><td><b>Chow</b></td><td>3 numbers in a row, all one suit</td><td>${T(10,11,12)}</td></tr>
       <tr><td><b>Pung</b></td><td>3 of the same tile</td><td>${T(31,31,31)}</td></tr>
       <tr><td><b>Kong</b></td><td>4 of the same tile</td><td>${T(5,5,5,5)}</td></tr>
       <tr><td><b>Pair</b></td><td>2 of the same tile</td><td>${T(27,27)}</td></tr></table></div>
-    <p class="small">It's a bit like the card game rummy, but with tiles. There is no betting.</p>` },
+    <p class="small">It's a bit like the card game rummy, but with tiles.</p>` },
   { title:'The tiles', body:() => `
     <p><b>Dots:</b> count the circles. The numbers go from 1 to 9.</p>${rowHTML([9,10,11,12,13,14,15,16,17])}
     <p><b>Bamboo:</b> count the sticks. The 1 is a bird.</p>${rowHTML([18,19,20,21,22,23,24,25,26])}
@@ -30,9 +30,9 @@ const LESSONS = [
     quiz:{ q:'Which one is a Chow?', opts:[[[3,4,5],'Yes! 4, 5, 6, all Characters.',true],[[12,21,3],'Not quite. These are from three different suits.',false],[[27,28,29],'Not quite. Winds have no numbers, so they can\'t make a Chow.',false]] } },
   { title:'Winning hands', body:() => `
     <p class="big">4 sets + 1 pair = 14 tiles</p>
-    ${rowHTML([0,1,2,null,13,14,15,null,24,24,24,null,31,31,31,null,27,27])}
+    ${rowHTML([0,1,2,null,13,14,15,null,24,24,24])}${rowHTML([31,31,31,null,27,27])}
     <p>One special hand also wins: <b>Seven Pairs</b>, made of 7 different pairs. It's worth a lot of points.</p>
-    ${rowHTML([1,1,null,9,9,null,16,16,null,20,20,null,25,25,null,28,28,null,33,33])}`,
+    ${rowHTML([1,1,null,9,9,null,16,16,null,20,20])}${rowHTML([25,25,null,28,28,null,33,33])}`,
     quiz:{ q:'Which hand wins?', opts:[[[9,10,11,18,18,18,4,5,6,30,30,30,32,32],'Yes! Four sets and a pair.',true],[[9,10,11,18,18,18,4,5,7,30,30,30,32,32],'Not quite. Look at the Characters: 5, 6 and 8 are not in a row.',false]] } },
   { title:'Your turn', body:() => `
     <div class="grp-list">
@@ -54,7 +54,7 @@ const LESSONS = [
     <p class="small">A set made with a taken tile is placed face up, and you lose the Hidden hand bonus.</p>` },
   { title:'Points', body:() => `
     <p class="big">Every win is worth 10 points. Each bonus doubles it.</p>
-    <div class="tbl-wrap"><table class="cmp"><tr><th>Bonus</th><th>Worth</th></tr>
+    <div class="tbl-wrap"><table class="cmp pts"><tr><th>Bonus</th><th>Worth</th></tr>
       <tr><td>Own draw: you drew the winning tile yourself</td><td>×2</td></tr>
       <tr><td>Hidden hand: you took no thrown tiles</td><td>×2</td></tr>
       <tr><td>All Chows: every set is a run</td><td>×2</td></tr>
@@ -68,7 +68,7 @@ const LESSONS = [
       <tr><td>Full Flush: every tile from one suit</td><td>×64</td></tr>
       <tr><td>Only Winds and Dragons</td><td>Top score</td></tr></table></div>
     <p>Example: if your only bonus is three Red Dragons, your hand is worth 10 × 2 = 20 points. The most one hand can score is 1,280 points.</p>
-    <p class="small">Your seat wind is the Wind on your name plate. The round wind is shown in the middle of the table. If you draw the winning tile yourself, all three players pay you. If someone throws away your winning tile, only they pay, but they pay double.</p>` },
+    <p class="small">Your seat wind is the Wind on your name plate. The round wind is shown in the middle of the table. If you draw the winning tile yourself, you win the hand's points from all three players. If someone throws away your winning tile, only that player loses points, but they lose double.</p>` },
   { title:'Five tips', body:() => `
     <ol>
       <li><b>Throw away lone Winds and Dragons early.</b> But keep them if you have two of the same.</li>

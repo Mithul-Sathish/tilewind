@@ -113,7 +113,7 @@ const QUESTS = [
   { id:'three',  text:'Play three hands',                  test:e => e.kind === 'hand' && e.count >= 3 },
   { id:'daily',  text:'Play the Daily Hand',               test:e => e.kind === 'daily' },
   { id:'top2',   text:'Finish a game first or second',     test:e => e.kind === 'match' && e.place <= 2 },
-  { id:'safe',   text:'Finish a hand without paying',      test:e => e.kind === 'hand' && e.paid === 0 }
+  { id:'safe',   text:'Finish a hand without losing points', test:e => e.kind === 'hand' && e.paid === 0 }
 ];
 function todaysQuests(){
   const k = dayKey();

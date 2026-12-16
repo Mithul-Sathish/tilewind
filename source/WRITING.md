@@ -20,9 +20,10 @@ Every line of text should help them understand what is going on, what to do next
 5. Use numbers as digits in game text (3 tiles, 10 points). Spell out "one" only in normal prose where it reads better.
 6. A popup or lesson card holds at most about 2 short sentences plus one task.
 7. Name tiles in full: "the 6 of Dots", "a Red Dragon", "an East Wind". Use `tName()` and `aName()`.
-8. No made-up shorthand ("grab thrown tiles", "own draw" without context, "one away", "faan").
-9. Buttons say what they do: "Play a real game", "Skip lesson", "Play again". Avoid bare "OK" or "Again".
-10. Check the text fits: 1366x768 and a 390x844 phone.
+8. Scores are points you win or lose. Never say pay, paid, owe, bet or money: this is a game for kids.
+9. No made-up shorthand ("grab thrown tiles", "own draw" without context, "one away", "faan").
+10. Buttons say what they do: "Play a real game", "Skip lesson", "Play again". Avoid bare "OK" or "Again".
+11. Check the text fits: 1366x768 and a 390x844 phone.
 
 ## Glossary: one term per idea
 
@@ -55,6 +56,7 @@ meets it (the lesson does this for the core words).
 | Seat wind | your seat wind | the Wind on your name plate | prevailing, dealer wind |
 | Round wind | the round wind | shown in the middle of the table | prevalent wind |
 | Players | Left, Right, Across (their names) and "the player on your left" | | seats by wind, opponents (in the game) |
+| Score change | win points, lose points | | pay, owe, bet, money |
 | Rank progress | XP | experience for your rank, not your score | points (for rank) |
 | Help level | coach tips; button help | | call prompts, guided/standard/expert |
 

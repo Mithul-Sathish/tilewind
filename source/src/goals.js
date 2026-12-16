@@ -25,7 +25,7 @@ const WEEK_GOALS = [
   { id: 'online2', text: n => `Finish 2 online games`,         need: 2, ev: e => e.kind === 'online' },
   { id: 'self3',   text: n => `Win 3 hands on your own draw`,  need: 3, ev: e => e.kind === 'win' && e.self },
   { id: 'hands20', text: n => `Play 20 hands`,                 need: 20, ev: e => e.kind === 'hand' },
-  { id: 'safe6',   text: n => `Finish 6 hands without paying`, need: 6, ev: e => e.kind === 'hand' && e.paid === 0 }
+  { id: 'safe6',   text: n => `Finish 6 hands without losing points`, need: 6, ev: e => e.kind === 'hand' && e.paid === 0 }
 ];
 function weekGoals(){
   const id = weekKey(), w = profile.week;
