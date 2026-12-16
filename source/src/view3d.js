@@ -226,6 +226,7 @@ function makeMaterials(){
   M.shadow.map.wrapS = M.shadow.map.wrapT = T3.ClampToEdgeWrapping;
   const fc = feltColor(lo ? 512 : 1024); fc.repeat.set(1, 1);
   M.felt = new T3.MeshPhysicalMaterial({ color: 0x1D4636, map: fc, roughness: 1, sheen: 1, sheenColor: new T3.Color(0x5a9a78), sheenRoughness: .48, normalScale: new T3.Vector2(1.1, 1.1), envMapIntensity: .12 });
+  M.felt.userData.ambK = .6; // the Low look's cloth: its sheen and soft highlight are gone, so it takes more of the plain light
   const wood = woodTex([74, 44, 26]); wood.repeat.set(.4, .5); woodDark = wood;
   M.bone = new T3.MeshPhysicalMaterial({ color: 0xE9DFC8, roughness: .45, clearcoat: .3, clearcoatRoughness: .4, envMapIntensity: .4 });
   M.walnut = new T3.MeshPhysicalMaterial({ color: 0xffffff, map: wood, roughness: .5, clearcoat: .3, clearcoatRoughness: .4, envMapIntensity: .4 });
@@ -265,7 +266,15 @@ function liteOf(m){
   l.userData.k = metal ? .55 : 1; // a metal shows its colour in reflections the Low look does not draw: some of it goes to plain colour instead
   if (l.userData.k === 1) l.color = m.color; else l.color.copy(m.color).multiplyScalar(l.userData.k);
   l.emissive = m.emissive; l.name = m.name;
-  if (Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')){ l.onBeforeCompile = m.onBeforeCompile; const key = m.customProgramCacheKey() + 'L'; l.customProgramCacheKey = () => key; }
+  // the soft light the room's reflections gave each surface comes back as plain ambient light, in the same measure as each surface took it
+  const amb = { value: m.userData.ambK != null ? m.userData.ambK : m.envMapIntensity != null ? m.envMapIntensity : 1 };
+  const prev = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, key = (prev ? m.customProgramCacheKey() : '') + 'L';
+  l.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uAmbK = amb;
+    sh.fragmentShader = 'uniform float uAmbK;\n' + sh.fragmentShader.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );', 'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor ) * uAmbK;');
+  };
+  l.customProgramCacheKey = () => key;
   LITE.set(m, l); return l;
 }
 function syncLite(){
@@ -316,7 +325,7 @@ const lightsFor = (sc, isHand) => {
   sc.add(key, key.target);
   const hemi = new T3.HemisphereLight(0xb9cad8, 0x2c4a3a, isHand ? .35 : .24); sc.add(hemi); if (!isHand) hemiMain = hemi;
   const fill = new T3.DirectionalLight(0xa9bccd, isHand ? .2 : .18); fill.position.set(10, 8, 14); sc.add(fill);
-  const amb = new T3.AmbientLight(0xfff0dc, 0); amb.userData.lo = isHand ? .75 : .6; sc.add(amb); ambs.push(amb); // the Low look has no room reflections: this light stands in for the glow they give
+  const amb = new T3.AmbientLight(0xfff0dc, 0); amb.userData.lo = isHand ? 1.25 : 1; sc.add(amb); ambs.push(amb); // the Low look has no room reflections: this light stands in for the glow they give
   return key;
 };
 /* ---------- v12: the room. A wood floor, a rug under the table, paper screens lit from behind on three walls,
@@ -902,7 +911,8 @@ function gpuName(){ // read once from a throwaway context, so the main one can b
 const PERF_KEY = 'tilewind.perf';
 function perfSaved(){ try { const o = JSON.parse(localStorage.getItem(PERF_KEY) || 'null'); return o && o.gpu === (window.TW_gpu || '') && o.w === Math.round(screen.width * (devicePixelRatio || 1)) ? o : null; } catch (e){ return null; } }
 function perfSave(){ try { localStorage.setItem(PERF_KEY, JSON.stringify({ gpu: window.TW_gpu || '', w: Math.round(screen.width * (devicePixelRatio || 1)), tier, px: pxCap, f30: fps30 })); } catch (e){} }
-function startPx(){ return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : softGL ? .75 : 1; } // drawing in software (no graphics chip in use): three quarters resolution from the start
+const PXQ = +new URLSearchParams(location.search).get('px') || 0; // test only: ?q=0&px=1 holds a resolution
+function startPx(){ if (PXQ) return PXQ; return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : softGL ? .75 : 1; } // drawing in software (no graphics chip in use): three quarters resolution from the start
 /* when frames run slow: soft filtered shadows go first, then resolution a quarter step at a time down to one pixel per pixel,
    then the Low look, then an even 30 frames a second, then resolution again down to three quarters (a half when drawing in software). */
 function stepDown(){
@@ -941,6 +951,13 @@ function applyTier(keepPx){
   resize();
 }
 function setTier(t){ if (!ok) return; fps30 = false; window.TW_fps30 = false; qHold = performance.now() + 1500; if (t === 'auto' || t == null){ tier = detectTier(); window.TW_auto = true; try { localStorage.removeItem(PERF_KEY); } catch (e){} } else { tier = +t; window.TW_auto = false; } applyTier(); }
+/* the screen line above which the rack's board no longer covers the screen, edge to edge (or H when it does not reach both edges) */
+function ledgeTop(){
+  const y = rackLedge.position.y + .3, zb = rackLedge.position.z - 4.5 + .15, zf = rackLedge.position.z + 4.5;
+  const a = screenXY(hcam, -30, y, zb), b = screenXY(hcam, 30, y, zb), f = screenXY(hcam, 0, y, zf);
+  if (!(a.x <= 0 && b.x >= W && f.y >= H)) return H;
+  return Math.max(0, Math.min(H, Math.ceil(Math.max(a.y, b.y)) + 3));
+}
 const NOGL = /[?&]nogl=1/.test(location.search); // test only: run every motion but skip drawing, for many windows on one machine
 function draw(){
   if (NOGL){ scene.updateMatrixWorld(); hscene.updateMatrixWorld(); cam.updateMatrixWorld(); hcam.updateMatrixWorld(); return; }
@@ -950,7 +967,11 @@ function draw(){
   const sh = shadowDirty > 0; if (sh) shadowDirty--;
   if (tier === 0) syncLite();
   scene.updateMatrixWorld(); fillBatch(mainB, tiles);
+  // the board under your rack covers the bottom of the screen: the table is not drawn there only to be painted over
+  const cut = handH > 0 && rackLedge.visible ? ledgeTop() : H;
+  if (cut < H - 2){ renderer.setScissorTest(true); renderer.setScissor(0, H - cut, W, cut); }
   renderer.shadowMap.needsUpdate = sh; renderer.render(scene, cam);
+  renderer.setScissorTest(false);
   if (handH > 0){ hscene.updateMatrixWorld(); fillBatch(handB, hand.values()); renderer.clearDepth(); renderer.shadowMap.needsUpdate = sh; renderer.render(hscene, hcam); }
 }
 
@@ -1414,16 +1435,27 @@ function renderTileImages(n = 42){
   const m = makeTileMesh(0, false); m.face.material = tileMat; m.g.position.y = LIE; sc.add(m.g);
   // drawn at full exposure: the table may still be coming up out of the dark
   const oldPR = renderer.getPixelRatio(), oldEx = renderer.toneMappingExposure; renderer.toneMappingExposure = 1;
-  renderer.setClearColor(0x000000, 0);
-  // drawn in the corner of the table's own canvas and copied out, so the canvas is never resized (that cost two new drawing buffers a step)
+  // drawn in the corner of the table's own canvas and copied out, so the canvas is never resized (that cost two new drawing buffers a step).
+  // The canvas is opaque (so the page can put it on screen without blending it over anything), so each picture is drawn twice,
+  // over black and over white: the difference gives back the soft shadow's transparency exactly
   const corner = canvas.width >= iw && canvas.height >= ih;
   if (!corner){ renderer.setPixelRatio(1); renderer.setSize(iw, ih, false); }
   const pr = renderer.getPixelRatio(), vw = iw / pr, vh = ih / pr;
-  const out = document.createElement('canvas'); out.width = iw; out.height = ih; const g2 = out.getContext('2d');
+  const out = document.createElement('canvas'); out.width = iw; out.height = ih; const g2 = out.getContext('2d', { willReadFrequently: true });
+  const shot = (bg, first) => {
+    renderer.setClearColor(bg, 1); renderer.setScissorTest(true); renderer.setScissor(0, 0, vw, vh); renderer.setViewport(0, 0, vw, vh); renderer.clear();
+    renderer.shadowMap.needsUpdate = first; renderer.render(sc, c); renderer.setScissorTest(false);
+    g2.drawImage(canvas, 0, canvas.height - ih, iw, ih, 0, 0, iw, ih); return g2.getImageData(0, 0, iw, ih);
+  };
   for (const end = Math.min(42, tileT + n); tileT < end; tileT++){
     m.face.geometry = faceGeos[tileT];
-    renderer.setScissorTest(true); renderer.setScissor(0, 0, vw, vh); renderer.setViewport(0, 0, vw, vh); renderer.clear(); renderer.shadowMap.needsUpdate = true; renderer.render(sc, c); renderer.setScissorTest(false);
-    g2.clearRect(0, 0, iw, ih); g2.drawImage(canvas, 0, canvas.height - ih, iw, ih, 0, 0, iw, ih);
+    const k = shot(0x000000, true), wh = shot(0xffffff, false), a = k.data, b = wh.data;
+    for (let i = 0; i < a.length; i += 4){
+      const al = 255 - Math.max(b[i] - a[i], b[i + 1] - a[i + 1], b[i + 2] - a[i + 2], 0);
+      if (al <= 0){ a[i] = a[i + 1] = a[i + 2] = a[i + 3] = 0; continue; }
+      const f = 255 / al; a[i] = Math.min(255, a[i] * f); a[i + 1] = Math.min(255, a[i + 1] * f); a[i + 2] = Math.min(255, a[i + 2] * f); a[i + 3] = al;
+    }
+    g2.putImageData(k, 0, 0);
     IMG[tileT] = out.toDataURL('image/png');
   }
   sc.remove(m.g); renderer.toneMappingExposure = oldEx; renderer.setClearColor(0x000000, 1);
@@ -1439,7 +1471,7 @@ async function init(host){
     canvas = document.createElement('canvas'); canvas.id = 'gl'; host.appendChild(canvas);
     const qs = new URLSearchParams(location.search).get('q'), qset = (typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto') ? +settings.quality : null;
     const g0 = gpuName(); softGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(g0); const aa = new URLSearchParams(location.search).get('aa'), low = aa != null ? aa === '0' : qs != null ? +qs === 0 : qset != null ? qset === 0 : lowGuess(g0) || isWeak(g0) && (devicePixelRatio || 1) >= 1.25;
-    renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: true, powerPreference: 'high-performance' }); // a slow machine, or built-in graphics on a sharp screen, skips edge smoothing: it costs about a third of the frame and shows little
+    renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: false, powerPreference: 'high-performance' }); // opaque: nothing under the table needs to show through, and the browser need not blend a full-screen layer each frame // a slow machine, or built-in graphics on a sharp screen, skips edge smoothing: it costs about a third of the frame and shows little
     window.TW_aa = !low;
   } catch (e){ return false; }
   renderer.outputColorSpace = T3.SRGBColorSpace; renderer.toneMapping = T3.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
