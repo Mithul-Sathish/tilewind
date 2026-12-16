@@ -3,14 +3,14 @@
    hand. Dealing, claiming and scoring call the same rule functions as
    before; nothing here decides what a hand is worth.
    ========================================================= */
-/* three paces. Relaxed is the default: an opponent's whole turn, from one discard to the next, takes about 1.2 to 1.8 s,
-   and the thrown tile always comes to rest and stays still before anyone else moves. */
+/* three paces. Normal is the default: an opponent's whole turn, from one discard to the next, takes about a second.
+   Turns are timed by the clock: a slow machine never makes the others wait for a tile to finish landing. */
 const PACE = {
   relaxed: { think: [350, 850], hold: 420, f: 1.15, window: 1700 },
-  normal:  { think: [300, 600],  hold: 260, f: 1,    window: 1250 },
+  normal:  { think: [220, 480],  hold: 200, f: .9,   window: 1250 },
   fast:    { think: [170, 380],  hold: 110, f: .65,  window: 900 }
 };
-const pace = () => PACE[S && S.mode === 'net' ? S.netPace : settings.pace] || PACE.relaxed;
+const pace = () => PACE[S && S.mode === 'net' ? S.netPace : settings.pace] || PACE.normal;
 function speed(){ return autotest ? 0 : pace().f; }
 function sleep(ms){
   const my = token;
@@ -213,7 +213,7 @@ async function playHand(st){
     if (autotest) for (const q of S.players){ if (q.hand.length + 3 * q.melds.length !== 13) (window.TW_bad = window.TW_bad || []).push([q.name, q.hand.length, q.melds.length]); }
     if (S.mode === 'tut' && p.isHuman && S.wasReady) await tutSay('You\'re 1 tile from winning! The tiles below would finish your hand. The small red number shows how many of that tile could still turn up.', 'ghosts');
     // nothing moves while the tile is in the air; then it is held still long enough to read
-    await V.whenLanded(d.id);
+    await Promise.race([V.whenLanded(d.id), new Promise(r => setTimeout(r, autotest ? 0 : 650))]);
     let mine = undefined;
     if (S.mode === 'net') await sleep((p.isHuman || NET.live(turn) ? 200 : pace().hold) / pace().f);
     else if (!p.isHuman && callLevel() === 'expert' && !autotest && S.players[0].isHuman && S.mode !== 'tut' && S.mode !== 'lesson') mine = await expertWindow(turn, d);

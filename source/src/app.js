@@ -168,7 +168,7 @@ function placeCallout(){
   // the plate; a thin stem with an arrow reaches down to the exact tile it is about
   const hh = cssPx('--handH'), sh = cssPx('--stripH'), above = Math.max(hh + sh + 8, innerHeight - plaqueTop() + 6);
   let ax = innerWidth / 2, bottom = above, stem = 0;
-  if (c.at === 'tile'){ const p = V.handXY(c.id); if (p){ ax = p.x; stem = Math.max(0, p.y - (innerHeight - above) - 16); } }
+  if (c.at === 'tile'){ const p = V.handXY(c.id); if (p){ ax = p.x; if (innerWidth >= 720) stem = Math.max(0, p.y - (innerHeight - above) - 16); } } // on a phone the plate sits between: the arrow just lines up with the tile
   else if (c.at === 'actions'){ const bar = $('#actions .cbar:not(.actout)') || $('#actions .cbar'), top = Math.min(bar ? bar.getBoundingClientRect().top : innerHeight - hh - sh, plaqueTop()); bottom = innerHeight - top + 10; }
   else if (c.at === 'ghosts'){ const g = $('#ghosts'), r = g && g.getBoundingClientRect(); if (r && r.width) ax = r.left + Math.min(r.width / 2, 60); }
   const w = Math.min(340, innerWidth - 24), left = Math.max(12, Math.min(innerWidth - 12 - w, ax - w / 2));
@@ -279,7 +279,7 @@ $('#ghosts').addEventListener('click', () => {
   else { const st = stepsToWin(); if (st > 0) say(`You need ${st + 1} more good tiles to finish your hand. Keep tiles that make sets, and throw away the rest.`, 5200); }
 });
 const PACE_NAME = { relaxed:'Relaxed', normal:'Normal', fast:'Fast' };
-$('#bPace').onclick = () => { const o = ['relaxed', 'normal', 'fast']; settings.pace = o[(o.indexOf(settings.pace) + 1) % 3]; save(); snd('pick'); if (S){ say(`Game speed: ${PACE_NAME[settings.pace]}.`, 1400); render(); } };
+$('#bPace').onclick = () => { const o = ['relaxed', 'normal', 'fast']; settings.pace = o[(o.indexOf(settings.pace) + 1) % 3]; settings.paceChosen = true; save(); snd('pick'); if (S){ say(`Game speed: ${PACE_NAME[settings.pace]}.`, 1400); render(); } };
 $('#bView').onclick = () => onTableView(!V.tableView);
 $('#bSort').onclick = () => sortOnce();
 function onTableView(on){ if (!S) return; V.setTableView(on); snd('pick'); render(); }
@@ -554,7 +554,7 @@ function drawTab(){
       const b = e.target.closest('button'); if (!b) return;
       let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v;
       const key = sg.dataset.key;
-      if (key === 'kind') setKind(v); else if (key === 'autoSort') setAutoSort(v); else settings[key] = v;
+      if (key === 'kind') setKind(v); else if (key === 'autoSort') setAutoSort(v); else settings[key] = v; if (key === 'pace') settings.paceChosen = true;
       if (key === 'quality') V.setTier(v); if (key === 'big') V.resize(); if (key === 'helpers' || key === 'kind') V.setHelpers(settings.helpers);
       if (key === 'musicOn' || key === 'sfxOn'){ arm(); setVolumes(); refreshAudioButtons(); }
       save(); snd('pick'); const top = el.scrollTop; drawTab(); el.scrollTop = top;

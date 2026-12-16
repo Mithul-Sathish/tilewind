@@ -380,14 +380,14 @@ const handValue = fan => 10 * Math.pow(2, Math.min(fan, 8) - 1);
    hand. Dealing, claiming and scoring call the same rule functions as
    before; nothing here decides what a hand is worth.
    ========================================================= */
-/* three paces. Relaxed is the default: an opponent's whole turn, from one discard to the next, takes about 1.2 to 1.8 s,
-   and the thrown tile always comes to rest and stays still before anyone else moves. */
+/* three paces. Normal is the default: an opponent's whole turn, from one discard to the next, takes about a second.
+   Turns are timed by the clock: a slow machine never makes the others wait for a tile to finish landing. */
 const PACE = {
   relaxed: { think: [350, 850], hold: 420, f: 1.15, window: 1700 },
-  normal:  { think: [300, 600],  hold: 260, f: 1,    window: 1250 },
+  normal:  { think: [220, 480],  hold: 200, f: .9,   window: 1250 },
   fast:    { think: [170, 380],  hold: 110, f: .65,  window: 900 }
 };
-const pace = () => PACE[S && S.mode === 'net' ? S.netPace : settings.pace] || PACE.relaxed;
+const pace = () => PACE[S && S.mode === 'net' ? S.netPace : settings.pace] || PACE.normal;
 function speed(){ return autotest ? 0 : pace().f; }
 function sleep(ms){
   const my = token;
@@ -590,7 +590,7 @@ async function playHand(st){
     if (autotest) for (const q of S.players){ if (q.hand.length + 3 * q.melds.length !== 13) (window.TW_bad = window.TW_bad || []).push([q.name, q.hand.length, q.melds.length]); }
     if (S.mode === 'tut' && p.isHuman && S.wasReady) await tutSay('You\'re 1 tile from winning! The tiles below would finish your hand. The small red number shows how many of that tile could still turn up.', 'ghosts');
     // nothing moves while the tile is in the air; then it is held still long enough to read
-    await V.whenLanded(d.id);
+    await Promise.race([V.whenLanded(d.id), new Promise(r => setTimeout(r, autotest ? 0 : 650))]);
     let mine = undefined;
     if (S.mode === 'net') await sleep((p.isHuman || NET.live(turn) ? 200 : pace().hold) / pace().f);
     else if (!p.isHuman && callLevel() === 'expert' && !autotest && S.players[0].isHuman && S.mode !== 'tut' && S.mode !== 'lesson') mine = await expertWindow(turn, d);
@@ -970,12 +970,14 @@ async function tutIntro(){
   await tutSay('These are your tiles: 13, plus the new tile on the right that you just drew. Remember: you win with 4 sets and 1 pair.', 'rack');
   await tutSay('Good start! You already have two Chows: 1-2-3 of Characters and 4-5-6 of Dots.', 'rack');
 }
+/* a wrong tap during a tip is answered inside the same bubble, so the answer can never hide under it */
+function tipSays(text){ if (S && S.callout){ S.callout = Object.assign({}, S.callout, { text }); render(); } else say(text); }
 function tutTurn(so){
   const me = S.players[0];
   if (so.win) return { callout:{ at:'actions', text:'You drew the 6 of Bamboo, and it finishes your hand! Press <b>Win!</b>' } };
-  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyMsg: 'Not that one. Throw away the West Wind.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
+  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyFn: () => tipSays(`Not that one! Throw away the West Wind (西) the arrow points to: tap it twice, or drag it up.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
   const n = me.hand.find(x => x.t === 30);
-  return { only: n.id, onlyMsg: 'Not that one. Throw away the North Wind.', coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Your three Red Dragons are a Pung, so they sit face up. After taking a tile, you throw one away. Throw away the North Wind.' } };
+  return { only: n.id, onlyFn: () => tipSays(`Not that one! Throw away the North Wind (北) the arrow points to.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Your three Red Dragons are a Pung, so they sit face up. After taking a tile, you throw one away. Throw away the North Wind.' } };
 }
 
 /* ---------------- the end of a hand ---------------- */
