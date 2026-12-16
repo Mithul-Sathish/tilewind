@@ -1510,7 +1510,7 @@ const IMG = [];
 let tileT = 0, tileMat = null;
 function renderTileImages(n = 42){
   if (tileT >= 42) return true;
-  if (tier === 0 && n < 42) n = 1; // in the background on a slow machine: one picture a step, so the title screen never misses a frame for long
+  if (tier === 0 && n < 42) n = 2; // in the background on a slow machine: two pictures a step (one read back), so the title screen never misses a frame for long
   const iw = 150, ih = 210;
   const sc = new T3.Scene(); sc.environment = envMap();
   const key = new T3.DirectionalLight(0xFFE8C8, 3.8); key.position.set(-3, 9, 5); key.castShadow = true;
@@ -1526,25 +1526,36 @@ function renderTileImages(n = 42){
   // drawn in the corner of the table's own canvas and copied out, so the canvas is never resized (that cost two new drawing buffers a step).
   // The canvas is opaque (so the page can put it on screen without blending it over anything), so each picture is drawn twice,
   // over black and over white: the difference gives back the soft shadow's transparency exactly
-  const corner = canvas.width >= iw && canvas.height >= ih;
-  if (!corner){ renderer.setPixelRatio(1); renderer.setSize(iw, ih, false); }
+  const corner = canvas.width >= iw * 2 && canvas.height >= ih;
+  if (!corner){ renderer.setPixelRatio(1); renderer.setSize(iw * 2, ih, false); }
   const pr = renderer.getPixelRatio(), vw = iw / pr, vh = ih / pr;
-  const out = document.createElement('canvas'); out.width = iw; out.height = ih; const g2 = out.getContext('2d', { willReadFrequently: true });
-  const shot = (bg, first) => {
-    renderer.setClearColor(bg, 1); renderer.setScissorTest(true); renderer.setScissor(0, 0, vw, vh); renderer.setViewport(0, 0, vw, vh); renderer.clear();
-    renderer.shadowMap.needsUpdate = first; renderer.render(sc, c); renderer.setScissorTest(false);
-    g2.drawImage(canvas, 0, canvas.height - ih, iw, ih, 0, 0, iw, ih); return g2.getImageData(0, 0, iw, ih);
-  };
-  for (const end = Math.min(42, tileT + n); tileT < end; tileT++){
-    m.face.geometry = faceGeos[tileT];
-    const k = shot(0x000000, true), wh = shot(0xffffff, false), a = k.data, b = wh.data;
-    for (let i = 0; i < a.length; i += 4){
-      const al = 255 - Math.max(b[i] - a[i], b[i + 1] - a[i + 1], b[i + 2] - a[i + 2], 0);
-      if (al <= 0){ a[i] = a[i + 1] = a[i + 2] = a[i + 3] = 0; continue; }
-      const f = 255 / al; a[i] = Math.min(255, a[i] * f); a[i + 1] = Math.min(255, a[i + 1] * f); a[i + 2] = Math.min(255, a[i + 2] * f); a[i + 3] = al;
+  const out = document.createElement('canvas'); out.width = iw; out.height = ih; const g2 = out.getContext('2d');
+  // several pictures side by side, each over black then over white, read back from the GPU in one go (a read back stalls the GPU, so they are few)
+  const per = Math.max(1, Math.min(6, Math.floor(canvas.width / (iw * 2)))), gl = renderer.getContext(), all = new Uint8Array(iw * 2 * per * ih * 4); let first = true;
+  for (const end = Math.min(42, tileT + n); tileT < end;){
+    const batch = Math.min(per, end - tileT);
+    renderer.setScissorTest(true);
+    for (let j = 0; j < batch; j++){
+      m.face.geometry = faceGeos[tileT + j];
+      for (let w = 0; w < 2; w++){
+        const x = (j * 2 + w) * vw; renderer.setClearColor(w ? 0xffffff : 0x000000, 1); renderer.setScissor(x, 0, vw, vh); renderer.setViewport(x, 0, vw, vh); renderer.clear();
+        renderer.shadowMap.needsUpdate = first; first = false; renderer.render(sc, c);
+      }
     }
-    g2.putImageData(k, 0, 0);
-    IMG[tileT] = out.toDataURL('image/png');
+    renderer.setScissorTest(false);
+    gl.readPixels(0, 0, iw * 2 * batch, ih, gl.RGBA, gl.UNSIGNED_BYTE, all); // just this strip (a copy of the canvas would take all of it), rows bottom up
+    const rw = iw * 2 * batch * 4;
+    for (let j = 0; j < batch; j++, tileT++){
+      const img = g2.createImageData(iw, ih), d = img.data;
+      for (let y = 0; y < ih; y++) for (let x = 0; x < iw; x++){
+        const o = (y * iw + x) * 4, ka = (ih - 1 - y) * rw + (j * 2 * iw + x) * 4, wa = ka + iw * 4;
+        const al = 255 - Math.max(all[wa] - all[ka], all[wa + 1] - all[ka + 1], all[wa + 2] - all[ka + 2], 0);
+        if (al <= 0) continue;
+        const f = 255 / al; d[o] = Math.min(255, all[ka] * f); d[o + 1] = Math.min(255, all[ka + 1] * f); d[o + 2] = Math.min(255, all[ka + 2] * f); d[o + 3] = al;
+      }
+      g2.putImageData(img, 0, 0);
+      IMG[tileT] = out.toDataURL('image/png');
+    }
   }
   sc.remove(m.g); renderer.toneMappingExposure = oldEx; renderer.setClearColor(0x000000, 1);
   catcher.geometry.dispose(); key.shadow.map && key.shadow.map.dispose();
