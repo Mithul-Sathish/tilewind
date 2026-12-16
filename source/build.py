@@ -40,7 +40,7 @@ ROOM_LINES = "  const room = (new URLSearchParams(location.search).get('room') |
 READY_LINE = "  window.TW_ready = true; performance.mark('tw-ready');\n"
 DEBUG_GLOBALS = 'window.TW_state = () => S;\nwindow.TW_themes = THEMES;\nwindow.TW_test = { analyzeDiscards, pickDiscardTile, humanClaim, claimOptions, chowTap, handOrder, groupSort, callCost, unseenFor };\nwindow.TW_net = NET;\nwindow.TW_api = { startLesson, firstQuestion, handOrder, onReorder, sortOnce, groupSort, callCost, setAutoSort, onTableView, onHold, PACE, setKind, weeklyNow, shareCard, rareReveal, COLLECTION, startGame, playOrResume, goHome, openBook, profile, settings, save, endWin, render, paintWin, callStroke, V };\nwindow.TW_autotest = (matches = 3) => new Promise(async res => {\n  autotest = true; let errors = 0;\n  for (let m = 0; m < matches; m++){\n    newMatch(); S.players[0].isHuman = false;\n    try { await runMatch(); } catch(e){ errors++; console.error(e); }\n  }\n  autotest = false; goHome(); res({ errors });\n});\n'
 js = "(() => {\n'use strict';\nif (!window.THREE){ document.getElementById('bootMsg').textContent = 'The game could not load. Try reloading the page.'; return; }\n"
-js += "const FONT_CSS = " + repr(open('build/fonts.css').read()) + ";\n"
+js += "const FONT_CSS = " + repr(re.sub(r"@font-face\{[^}]*font-style:italic[^}]*\}", '', open('build/fonts.css').read())) + ";\n"  # for the tile faces, drawn as SVG: they never use the italic
 js += ""
 js = js
 js += "const ICON = " + json.dumps({k: icon(k) for k in ICONS}) + ";\n"
@@ -100,6 +100,16 @@ three=open('vendor/three.min.js').read()
 assert '</script' not in three
 peer=open('vendor/peerjs.min.js').read()
 assert '</script' not in peer
+# the game's own code, minified (about half the size, and quicker to read in). TW_MIN=0 leaves it readable for debugging
+if os.environ.get('TW_MIN', '1') != '0':
+    import subprocess, shutil
+    esb = shutil.which('esbuild') or next((p for p in ['/opt/npm-tools/node_modules/.bin/esbuild', 'node_modules/.bin/esbuild'] if os.path.exists(p)), None)
+    if esb:
+        r = subprocess.run([esb, '--minify', '--charset=utf8', '--target=esnext', '--loader=js', '--log-level=warning'], input=js.encode(), capture_output=True)
+        if r.returncode == 0: js = r.stdout.decode()
+        else: print('esbuild failed, game code left unminified:', r.stderr.decode()[:400])
+    else: print('esbuild not found: game code left unminified')
+    assert '</script' not in js.lower()
 if CMG:
     # Coolmath: no PeerJS (no outside servers, no browser-to-browser links), no Friends or Online buttons, no share card,
     # the title in a real head, and nothing written over the normal build
