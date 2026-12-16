@@ -44,7 +44,7 @@ js += "const FONT_CSS = " + repr(re.sub(r"@font-face\{[^}]*font-style:italic[^}]
 js += ""
 js = js
 js += "const ICON = " + json.dumps({k: icon(k) for k in ICONS}) + ";\n"
-js += names + src('meta.js') + src('faces.js') + src('sound.js') + core + src('view3d.js') + src('flow.js') + src('app.js') + src('more.js') + src('goals.js') + src('lesson.js') + src('net.js') + src('netui.js') + src('online.js') + src('rules.js') + src('skin.js') + (src('cmg.js') if CMG else '')
+js += names + src('meta.js') + src('faces.js') + src('sound.js') + core + src('view3d.js') + src('flow.js') + src('app.js') + src('more.js') + src('goals.js') + src('lesson.js') + src('net.js') + src('netui.js') + src('online.js') + src('rules.js') + src('skin.js') + src('credits.js') + (src('cmg.js') if CMG else '')
 js += """
 /* ---------------- boot ---------------- */
 (async () => {
@@ -93,6 +93,7 @@ if CMG:
     js=js.replace('location.search', "''")                              # no address options at all (room, online, test switches)
     js=rep(js, "'Not in this preview. Use mithul-sathish.github.io/tilewind'", "'Not available here.'")
     js=rep(js, "   No server of ours: PeerJS's free public broker introduces the browsers, then they talk directly (WebRTC).\n", '')
+    js=rep(js, "      ${window.Peer ? '<p><b>PeerJS</b> connects you to friends at the same table. MIT License.</p>' : ''}\n", '')  # not in this build
     assert 'github.io' not in js and 'peerjs.com' not in js
 shell=src('shell.html').replace('/*@FONTS@*/',open('build/fonts.css').read()).replace('/*@FONTS2@*/',open('build/fonts2.css').read()).replace('/*@FONTS3@*/',open('build/fonts3.css').read()).replace('/*@SKIN@*/',src('skin.css'))
 shell=re.sub(r'\{\{ic:(\w+)\}\}',lambda m: icon(m.group(1)),shell)
