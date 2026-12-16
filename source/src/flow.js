@@ -50,9 +50,21 @@ function tutWall(){
   for (let i = 0; i < 52; i++) w.push(i % 4 === 0 ? mine[i / 4] : rest.pop());
   return w.concat(script, shuffle(rest.concat(flowers)));
 }
+/* a new player's table on Easy: of a few honest shuffles, deal the one that gives you the best start.
+   Every tile is still dealt from a real shuffle; the rules and the other seats are untouched. */
+function kinderWall(){
+  const tries = window.TW_kind != null ? window.TW_kind : 4, me = (4 - S.dealer) % 4;
+  let best = null, bestSh = 99;
+  for (let k = 0; k < tries; k++){
+    const w = shuffle(allTiles()), c = new Array(34).fill(0);
+    for (let r = 0; r < 13; r++){ const x = w[r * 4 + me]; if (x.t < 34) c[x.t]++; }
+    const sh = shanten(c, 0); if (sh < bestSh){ bestSh = sh; best = w; }
+  }
+  return best || shuffle(allTiles());
+}
 function setupHand(){
   S.rs = S.mode === 'daily' ? hashStr('daily' + dayKey()) | 0 : S.mode === 'weekly' ? weeklySeed() : (Math.random() * 4294967296) | 0;
-  S.wall = S.mode === 'tut' ? tutWall() : shuffle(allTiles());
+  S.wall = S.mode === 'tut' ? tutWall() : gentleTable() ? kinderWall() : shuffle(allTiles());
   if (S.mode === 'net'){ NET.shuffleIds(S.wall); S.dealId = crypto.getRandomValues(new Uint32Array(2)).join('-'); S.fedBy = []; }
   S.slot = new Map(S.wall.map((x, i) => [x.id, i])); S.slotKey = (S.slotKey || 0) + 1; S.reveal = null; S.groups = null; S.revealN = 0;
   for (const p of S.players){ p.hand = []; p.melds = []; p.discards = []; p.flowers = []; p.drawnId = null; }
@@ -99,6 +111,20 @@ function playOrResume(){ const r = peekResume(); if (!r) return startGame('play'
 
 /* a table for someone new: the same opponents, but three times in ten they throw back what they drew without thinking */
 const gentleTable = () => S.mode === 'play' && S.diff === 0 && (profile.kind === 'new' || (profile.intro >= 1 && profile.intro <= 3));
+/* on that table the computer players are careless in a way that helps you learn: when you are 1 tile from winning
+   they sometimes throw the tile you need, and they take fewer thrown tiles, so a hand ends with a winner more often */
+function gentleThrow(pi){
+  if (!gentleTable() || pi === 0) return null;
+  const me = S.players[0]; if (me.hand.length % 3 !== 1) return null;
+  const c = countsOf(me.hand); if (shanten(c, me.melds.length) !== 0) return null;
+  const waits = waitsOf(c, me.melds.length), x = S.players[pi].hand.find(h => waits.includes(h.t));
+  return x && rnd() < (window.TW_feed != null ? window.TW_feed : .3) ? x.id : null;
+}
+function gentleClaim(pi, t, o){
+  const dec = aiClaim(pi, t, o);
+  if (dec && dec.type !== 'ron' && gentleTable() && rnd() < (window.TW_shy != null ? window.TW_shy : .4)) return null;
+  return dec;
+}
 async function runMatch(loop){
   const my = token;
   try {
@@ -153,6 +179,7 @@ async function playHand(st){
       if (S.mode === 'tut') action = { type:'discard', id: p.drawnId != null ? p.drawnId : p.hand[0].id };
       else if (so.win) action = { type:'win' };
       else if (so.kongs.length) action = { type:'kong', t:so.kongs[0] };
+      else if (turn === 0 && window.TW_coached) action = (c => ({ type:'discard', id: pickDiscardTile(0, (Math.random() < window.TW_coached ? c[0] : c[Math.min(c.length - 1, 1 + Math.floor(Math.random() * 2))]).t) }))(analyzeDiscards(0, { defend: S.diff >= 1 })); // test: a new player who follows the coach some of the time
       else action = { type:'discard', id: turn !== 0 && gentleTable() && p.drawnId != null && p.hand.some(x => x.id === p.drawnId) && rnd() < .3 ? p.drawnId : botDiscard(turn) };
       await sleep((needDraw ? think * .55 : think) * botTempo(turn, action));
     }
@@ -205,7 +232,7 @@ async function resolveClaims(from, d, mine){
   for (const e of entries){
     const human = S.players[e.pi].isHuman;
     if (S.mode === 'tut' && !human) continue; // the guided hand keeps the other seats quiet
-    const dec = human ? (mine !== undefined ? mine : await humanClaim(e.o, d, from)) : aiClaim(e.pi, d.t, e.o);
+    const dec = human ? (mine !== undefined ? mine : await humanClaim(e.o, d, from)) : e.pi === 0 && window.TW_coached ? (e.o.ron ? { type:'ron' } : Math.random() < window.TW_coached ? aiRecommend(e.o, d.t) : null) : gentleClaim(e.pi, d.t, e.o);
     if (dec) decisions.push(Object.assign({ pi:e.pi, k:e.k }, dec));
   }
   if (!decisions.length) return null;
@@ -218,7 +245,7 @@ async function resolveClaims(from, d, mine){
    Bold players push for the win when close even if someone looks dangerous; careful ones fold.
    They take a beat longer on hard choices and throw a fresh useless tile almost at once, the way people do. */
 function botDiscard(pi){
-  const p = S.players[pi];
+  const p = S.players[pi], g = gentleThrow(pi); if (g != null) return g;
   if (S.diff === 0 || S.mode === 'tut' || S.mode === 'lesson' || window.TW_v8ai) return aiDiscard(pi); // TW_v8ai: test switch for the rules check against v8
   const greedy = analyzeDiscards(pi, { flush: p.style === 'flush' });
   if (greedy[0] && greedy[0].sh === 0 && threatSeats(pi).length){
