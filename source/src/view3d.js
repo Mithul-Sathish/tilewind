@@ -671,10 +671,11 @@ function handSlots(n, loose){
     const w = (n - 1) * HSTEP + (loose && first > 0 ? HAND_GAP : 0);
     for (let i = 0; i < n; i++) out.push({ x: -w / 2 + i * HSTEP + (loose && first > 0 && i >= first ? HAND_GAP : 0), z: 0, row: 0 });
   } else {
-    const top = Math.ceil((n - loose) / 2);
+    // two rows: the back row takes the first tiles, the front row the rest, the new tile and your sets, the two about as wide
+    const top = Math.max(0, Math.min(first, Math.ceil((n * HSTEP + (loose ? HAND_GAP : 0) + rackSetW) / 2 / HSTEP)));
     for (let i = 0; i < n; i++){
       const r = i < top ? 0 : 1, k = r ? i - top : i, cnt = r ? n - top : top, gap = r && loose && first > top;
-      const w = (cnt - 1) * HSTEP + (gap ? HAND_GAP : 0);
+      const w = (cnt - 1) * HSTEP + (gap ? HAND_GAP : 0) - (r ? 0 : 0);
       out.push({ x: -w / 2 + k * HSTEP + (gap && i >= first ? HAND_GAP : 0), z: r ? 0 : -1.3, row: r });
     }
   }
@@ -1537,13 +1538,13 @@ function sync(){
       o.where = 'hand'; o.zone = 'rack';
     }
   }
-  // the rack slides sideways into its new order. A tile that moves past others never slides through them: one going right
-  // lifts over the row, one going left passes in front of it; a tile moving to the next place just slides
+  // the rack slides sideways into its new order. A tile that moves past others never slides through them: it passes in front
+  // of the row, a little raised; a tile moving to the next place just slides
   if (rackMoves.length){
     const sorting = dealPhase === 4;
     for (const r of rackMoves){
       const dx = r.pose.x - r.hh.pos.x, far = Math.abs(dx) > HSTEP * 1.4 || Math.abs(r.pose.z - r.hh.pos.z) > .3, lane = far && !rm;
-      setTarget(r.hh, r.pose, { keepPos: true, path: lane ? 'lift' : 'line', lift: lane ? (dx > 0 ? 1.55 : .2) : 0, humpZ: lane && dx <= 0 ? 1.15 : 0, ease: 'io', dur: lane ? .38 : sorting ? .3 : .2, rEnd: 1, wait: r.wait > 0 ? r.wait : leaving && !rm ? .14 : 0 }); // the rack closes up just after a tile has left it
+      setTarget(r.hh, r.pose, { keepPos: true, path: lane ? 'lift' : 'line', lift: lane ? .25 : 0, humpZ: lane ? 1.2 : 0, ease: 'io', dur: lane ? .38 : sorting ? .3 : .2, rEnd: 1, wait: r.wait > 0 ? r.wait : leaving && !rm ? .14 : 0 }); // the rack closes up just after a tile has left it
     }
   }
   // highlights: last discard on the table; selection, hover and hint on the rack
