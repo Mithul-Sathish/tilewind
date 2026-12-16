@@ -13,19 +13,19 @@ function openFriends(code){
   const name = NET.store.name || '';
   const root = setOverlay(`<div class="overlay"><div class="lobby paper" role="dialog" aria-modal="true" aria-label="Play with friends">
     <h2>Play with friends</h2>
-    <p class="blead">2 to 4 players. No sign-up.</p>
+    <p class="blead">Play with 2 to 4 people. No sign-up needed. Empty seats get computer players.</p>
     <label class="fld"><span>Your name</span><input id="fName" maxlength="12" autocomplete="nickname" value="${name.replace(/"/g, '&quot;')}" placeholder="Your name"></label>
-    <div class="lrow"><button class="tbtn prime big" id="fHost">New table</button></div>
-    <div class="lor">or join one</div>
-    <div class="lrow"><label class="fld code"><span>Table code</span><input id="fCode" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${code || ''}" placeholder="5 letters"></label><button class="tbtn big" id="fJoin">Join</button></div>
+    <div class="lrow"><button class="tbtn prime big" id="fHost">Start a new table</button></div>
+    <div class="lor">or join a friend's table</div>
+    <div class="lrow"><label class="fld code"><span>Table code</span><input id="fCode" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${code || ''}" placeholder="5 characters"></label><button class="tbtn big" id="fJoin">Join</button></div>
     <p class="lmsg" id="fMsg" aria-live="polite">${lobbyMsg}</p>
     <div class="bfoot"><button class="tbtn" data-close>Close</button></div>
   </div></div>`);
   lobbyMsg = '';
   const msg = t => { const m = root.querySelector('#fMsg'); if (m) m.textContent = t; };
-  const nm = () => { const v = root.querySelector('#fName').value.trim(); if (!v){ msg('Name first!'); root.querySelector('#fName').focus(); return null; } NET.store.name = v; NET.saveStore(); return v; };
+  const nm = () => { const v = root.querySelector('#fName').value.trim(); if (!v){ msg('Please type your name first.'); root.querySelector('#fName').focus(); return null; } NET.store.name = v; NET.saveStore(); return v; };
   const busy = on => root.querySelectorAll('#fHost,#fJoin').forEach(b => b.disabled = on);
-  root.querySelector('#fHost').onclick = async () => { const n = nm(); if (!n) return; arm(); busy(true); msg('Making a table…'); try { await NET.host(n); } catch(e){ busy(false); msg(e.message); } };
+  root.querySelector('#fHost').onclick = async () => { const n = nm(); if (!n) return; arm(); busy(true); msg('Setting up your table…'); try { await NET.host(n); } catch(e){ busy(false); msg(e.message); } };
   const join = async () => { const n = nm(); if (!n) return; arm(); const c = root.querySelector('#fCode').value; busy(true); msg('Joining…'); try { await NET.join(c, n); } catch(e){ busy(false); msg(e.message); } };
   root.querySelector('#fJoin').onclick = join;
   root.querySelector('#fCode').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
@@ -33,22 +33,22 @@ function openFriends(code){
   setTimeout(() => { const f = root.querySelector(name ? (code ? '#fJoin' : '#fHost') : '#fName'); if (f) f.focus({ preventScroll: true }); }, 0);
 }
 NET.onLobby = t => { if (t && !t.started && !(S && S.mode === 'net')) renderLobby(t); };
-const PACE_WORD = { relaxed: 'Relaxed', normal: 'Normal', fast: 'Fast' }, CALL_WORD = { guided: 'Guided', standard: 'Standard', expert: 'Expert' };
+const PACE_WORD = { relaxed: 'Calm', normal: 'Normal', fast: 'Fast' }, CALL_WORD = { guided: 'Explained', standard: 'Short', expert: 'Off' };
 function renderLobby(t){
   const host = NET.isHost(), me = NET.me, people = t.seats.filter(s => s.kind === 'human').length;
   const allReady = t.seats.every(s => s.kind !== 'human' || s.ready);
   const seat = (s, a) => s.kind === 'human' ? `<div class="seatln ${a === me ? 'me' : ''}"><i style="background:${SEAT[(a - me + 4) & 3].lac}"></i><span>${s.name}${a === me ? ' (you)' : ''}${a === t.host ? ', host' : ''}</span><b class="${s.ready ? 'ok' : ''}">${s.ready ? 'Ready' : 'Not ready'}</b></div>`
-    : `<div class="seatln open"><i></i><span>Empty seat</span><b>Computer</b></div>`;
+    : `<div class="seatln open"><i></i><span>Empty seat</span><b>Computer plays</b></div>`;
   const seg = (k, opts, words) => host ? `<div class="seg" data-tk="${k}">${opts.map(v => `<button data-v="${v}" class="${String(t[k]) === String(v) ? 'on' : ''}">${words[v]}</button>`).join('')}</div>` : `<b class="ro">${words[t[k]]}</b>`;
   const lenWord = { 1: 'One hand', 4: 'Four hands', 16: 'Sixteen hands' };
-  const why = !host ? (t.seats[me] && t.seats[me].ready ? 'Waiting for the host' : 'Press Ready')
-    : people < 2 ? 'Waiting for a friend' : !allReady ? 'Waiting for Ready' : 'All set!';
+  const why = !host ? (t.seats[me] && t.seats[me].ready ? 'Waiting for the host to start.' : 'Press Ready when you are ready to play.')
+    : people < 2 ? 'Waiting for a friend to join.' : !allReady ? 'Waiting for everyone to press Ready.' : 'Everyone is ready. Press Start!';
   const html = `<div class="overlay"><div class="lobby paper" role="dialog" aria-modal="true" aria-label="Your table">
     <div class="lhead"><div><small>Table code</small><b class="lcode">${t.code}</b></div><button class="tbtn" id="lCopy">Copy link</button></div>
-    <p class="blead">Send the link or the code.</p>
+    <p class="blead">Send your friends the link or the table code.</p>
     <div class="seats">${t.seats.map(seat).join('')}</div>
-    <div class="set"><div>Speed<small>${({ relaxed: 30, normal: 22, fast: 15 })[t.pace]} s a turn</small></div>${seg('pace', ['relaxed', 'normal', 'fast'], PACE_WORD)}</div>
-    <div class="set"><div>Call prompts</div>${seg('calls', ['guided', 'standard', 'expert'], CALL_WORD)}</div>
+    <div class="set"><div>Speed<small>${({ relaxed: 30, normal: 22, fast: 15 })[t.pace]} seconds per turn</small></div>${seg('pace', ['relaxed', 'normal', 'fast'], PACE_WORD)}</div>
+    <div class="set"><div>Button help</div>${seg('calls', ['guided', 'standard', 'expert'], CALL_WORD)}</div>
     <div class="set" style="border:0"><div>Game length</div>${seg('length', [1, 4, 16], lenWord)}</div>
     <p class="lmsg" id="lMsg" aria-live="polite">${why}</p>
     <div class="bfoot"><button class="tbtn" id="lLeave">Leave</button>${host ? `<button class="tbtn prime big" id="lStart" ${people >= 2 && allReady ? '' : 'disabled'}>Start</button>` : `<button class="tbtn prime big" id="lReady">${t.seats[me] && t.seats[me].ready ? 'Not ready' : 'Ready'}</button>`}</div>
@@ -61,7 +61,7 @@ function renderLobby(t){
   root.querySelectorAll('[data-tk]').forEach(sg => sg.onclick = e => { const b = e.target.closest('button'); if (!b) return; let v = b.dataset.v; v = isNaN(+v) ? v : +v; snd('pick'); NET.setTable(sg.dataset.tk, v); });
   root.querySelector('#lCopy').onclick = async () => {
     const link = NET.link(), m = root.querySelector('#lMsg');
-    try { await navigator.clipboard.writeText(link); m.textContent = 'Copied!'; }
+    try { await navigator.clipboard.writeText(link); m.textContent = 'Link copied! Paste it to your friends.'; }
     catch(e){ m.textContent = link; }
   };
   root.querySelector('#lLeave').onclick = () => { NET.leave(); closeOverlay(); };
@@ -71,7 +71,7 @@ function renderLobby(t){
 function netStarted(){ closeOverlay(); }
 function netLobbyBack(){ goHome(true); if (NET.table) renderLobby(NET.table); }
 function netOver(){ if (NET.online) return; if (!S || !S.guest) return; setTimeout(() => { goHome(true); if (NET.table) renderLobby(NET.table); }, 300); }
-function netGone(why){ const on = NET.online || why; goHome(); toast('Table closed', why || (on ? 'The table has finished.' : 'Nobody could keep the table going.')); }
+function netGone(why){ const on = NET.online || why; goHome(); toast('Table closed', why || (on ? 'The game at this table has finished.' : 'The table closed because nobody could keep it running.')); }
 
 /* ---------------- the table, as a guest ---------------- */
 function netView(v){ if (gDealing){ gView = v; return; } applyView(v); }
@@ -119,7 +119,7 @@ function netCancel(id){
   if (!S || gAsk !== id) return;
   S.netOut = true; gAsk = null; S.deadline = null;
   if (S.ui && S.ui.resolve) S.ui.resolve(null);
-  say('Time is up. The table moved on.', 2600);
+  say('Time\'s up! The game moved on.', 2600);
 }
 function netFx(m){
   if (!S || !S.guest) return;
@@ -140,7 +140,7 @@ function netResult(m){
 }
 function netWaiting(names){
   const el = $('#nWait'); if (!el) return;
-  el.textContent = names.length ? 'Waiting for ' + names.join(', ') + '.' : '';
+  el.textContent = names.length ? 'Waiting for ' + names.join(', ') + '…' : '';
 }
 function netNote(text, quiet){
   if (S && S.mode === 'net' && !$('#screen-game').hidden) say(text, quiet ? 2600 : 4200);

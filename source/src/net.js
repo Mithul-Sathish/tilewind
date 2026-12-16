@@ -72,11 +72,11 @@ const NET = (() => {
   }
   function why(e){
     const ty = e && (e.type || e.message);
-    if (ty === 'unavailable-id') return 'Code taken. Try again.';
-    if (ty === 'peer-unavailable') return 'No table with that code.';
-    if (ty === 'nolib' || ty === 'browser-incompatible') return 'This browser can\'t connect.';
+    if (ty === 'unavailable-id') return 'That table code is already taken. Please try again.';
+    if (ty === 'peer-unavailable') return 'There is no table with that code. Check the code and try again.';
+    if (ty === 'nolib' || ty === 'browser-incompatible') return 'This browser can\'t connect to other players. Try a different browser.';
     if (/claude\.ai|claudeusercontent/.test(location.host)) return 'Not in this preview. Use mithul-sathish.github.io/tilewind';
-    return 'Can\'t reach the others. Check your internet.';
+    return 'Can\'t reach the other players. Check your internet connection.';
   }
 
   /* =========================================================
@@ -363,7 +363,7 @@ const NET = (() => {
   async function join(c, name){
     leave(true);
     c = String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (c.length !== 5) throw new Error('A table code is five letters and numbers.');
+    if (c.length !== 5) throw new Error('A table code has 5 letters and numbers.');
     try { peer = await makePeer(pid(c, 'g' + rid(8))); } catch(e){ throw new Error(why(e)); }
     code = c; role = 'guest'; alive = true; store.room = c; store.name = name; saveStore();
     peer.on('error', e => { if (e && e.type === 'peer-unavailable' && !hostConn && connFail) connFail(why(e)); });
@@ -422,12 +422,12 @@ const NET = (() => {
     migrating = true; hostConn = null;
     const old = table.host, gen0 = table.gen;
     const cands = [0,1,2,3].map(k => (old + k) & 3).filter(a => a !== old && table.seats[a].kind === 'human' && table.seats[a].on);
-    if (typeof netNote === 'function') netNote('The host left. Moving the table to ' + (cands[0] === me ? 'you' : cands[0] != null ? table.seats[cands[0]].name : 'someone else') + '.');
+    if (typeof netNote === 'function') netNote('The host left. The table is moving to ' + (cands[0] === me ? 'you' : cands[0] != null ? table.seats[cands[0]].name : 'someone else') + '.');
     tryCand(0, cands, gen0, old);
   }
   async function tryCand(k, cands, gen0, old){
     if (!alive) return;
-    if (k >= cands.length){ migrating = false; if (typeof netNote === 'function') netNote('Lost the table. Nobody else could take over.'); if (typeof netGone === 'function') netGone(); return; }
+    if (k >= cands.length){ migrating = false; if (typeof netNote === 'function') netNote('The table was lost, because nobody else could keep it running.'); if (typeof netGone === 'function') netGone(); return; }
     const gen = gen0 + 1 + k, a = cands[k];
     if (a === me){
       try {
@@ -491,11 +491,11 @@ const NET = (() => {
   // join the waiting room. ui: { you(m), q(m), go(), fail(text) }
   function queue(ui){
     const base = onlineURL();
-    if (!base){ ui.fail('Online play is not switched on yet.'); return; }
+    if (!base){ ui.fail('Online play is not open yet.'); return; }
     unqueue(); leave(true);
     let settled = false;
     const ws = queueWs = wsConn(base + '/queue');
-    const t = setTimeout(() => { if (!settled){ settled = true; ui.fail('Can\'t reach the online tables. Check your internet.'); unqueue(); } }, 9000);
+    const t = setTimeout(() => { if (!settled){ settled = true; ui.fail('Can\'t reach the online tables. Check your internet connection.'); unqueue(); } }, 9000);
     ws.on('open', () => ws.send({ t: 'join', v: 9, token: store.token }));
     ws.on('data', m => {
       if (ws !== queueWs) return;
@@ -504,7 +504,7 @@ const NET = (() => {
       else if (m.t === 'go'){ queueWs = null; ws.close(); ui.go(m); sit(m.code); }
       else if (m.t === 'deny'){ settled = true; clearTimeout(t); unqueue(); ui.fail(m.why); }
     });
-    ws.on('close', () => { if (ws === queueWs){ queueWs = null; if (!settled){ settled = true; clearTimeout(t); ui.fail('Can\'t reach the online tables. Check your internet.'); } else ui.fail('Lost the connection. Try again.'); } });
+    ws.on('close', () => { if (ws === queueWs){ queueWs = null; if (!settled){ settled = true; clearTimeout(t); ui.fail('Can\'t reach the online tables. Check your internet connection.'); } else ui.fail('Lost the connection. Please try again.'); } });
   }
   function unqueue(){ const w = queueWs; queueWs = null; if (w){ try { w.send({ t: 'cancel' }); } catch(e){} w.close(); } }
   // sit at an online table, or sit back down after a dropped connection or a reload
@@ -527,7 +527,7 @@ const NET = (() => {
       if (!alive || !onlineOn || code !== c || (hostConn && conn !== hostConn)) return;
       hostConn = null;
       if (++reconnectTries > 12){ if (typeof netGone === 'function') netGone('Lost the connection to the table.'); return; }
-      if (typeof netNote === 'function' && reconnectTries === 1) netNote('Connection lost. Reconnecting…');
+      if (typeof netNote === 'function' && reconnectTries === 1) netNote('Lost the connection. Trying to reconnect…');
       reconnectT = setTimeout(() => sit(c, true), Math.min(5000, 600 * reconnectTries));
     });
     startPing();

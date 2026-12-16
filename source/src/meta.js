@@ -44,9 +44,9 @@ const SEAT = [
   { name:'Left',   lac:'#27447F', bright:'#7C9BE0', ink:'#F1E3C6' }
 ];
 const STYLES = [
-  { id:'quick',   name:'Easy',     line:'Grab a lot, throw carelessly' },
-  { id:'careful', name:'Careful',  line:'Hold back what you need' },
-  { id:'flush',   name:'Tough',    line:'Chase big hands, play safe' },
+  { id:'quick',   name:'Easy',     line:'Takes lots of tiles and throws carelessly' },
+  { id:'careful', name:'Careful',  line:'Keeps back the tiles you need' },
+  { id:'flush',   name:'Tough',    line:'Goes for big hands and plays safe' },
   { id:'mixed',   name:'Mixed',    line:'One of each' }
 ];
 
@@ -76,25 +76,25 @@ if (!themeOpen(themeOf(profile.theme))) profile.theme = 'jade';
 
 /* the collection: every scoring pattern in the game */
 const COLLECTION = [
-  { id:'win',    name:'Winning hand',     fan:1,  re:/^Mahjong$/,            ex:[0,1,2,null,13,13,13,null,27,27], hint:'Four sets and a pair.' },
-  { id:'self',   name:'Own draw',         fan:1,  re:/^Self-drawn$/,         ex:[20,21,null,19],                  hint:'Draw the winner yourself.' },
-  { id:'conc',   name:'Hidden hand',      fan:1,  re:/^Concealed hand$/,     ex:[3,4,5,null,15,15,15],            hint:'Grab nothing.' },
-  { id:'chows',  name:'All Chows',        fan:1,  re:/^All Chows$/,          ex:[0,1,2,null,12,13,14,null,22,23,24], hint:'Four runs and a pair.' },
+  { id:'win',    name:'Winning hand',     fan:1,  re:/^Mahjong$/,            ex:[0,1,2,null,13,13,13,null,27,27], hint:'Four sets and a pair. Every win starts at 10 points.' },
+  { id:'self',   name:'Own draw',         fan:1,  re:/^Self-drawn$/,         ex:[20,21,null,19],                  hint:'Draw the winning tile from the wall yourself.' },
+  { id:'conc',   name:'Hidden hand',      fan:1,  re:/^Concealed hand$/,     ex:[3,4,5,null,15,15,15],            hint:'Win without taking any thrown tiles.' },
+  { id:'chows',  name:'All Chows',        fan:1,  re:/^All Chows$/,          ex:[0,1,2,null,12,13,14,null,22,23,24], hint:'Every set is a run, plus a pair.' },
   { id:'pungs',  name:'All Pungs',        fan:3,  re:/^All Pungs$/,          ex:[4,4,4,null,16,16,16,null,28,28,28], hint:'Four Pungs and a pair. No runs.' },
-  { id:'red',    name:'Red Dragon',       fan:1,  re:/^Red Dragon pung/,     ex:[31,31,31],                       hint:'Three Red Dragons.' },
-  { id:'green',  name:'Green Dragon',     fan:1,  re:/^Green Dragon pung/,   ex:[32,32,32],                       hint:'Three Green Dragons.' },
-  { id:'white',  name:'White Dragon',     fan:1,  re:/^White Dragon pung/,   ex:[33,33,33],                       hint:'Three White Dragons.' },
-  { id:'seat',   name:'Seat wind',        fan:1,  re:/^Seat wind pung/,      ex:[28,28,28],                       hint:'Three of your seat wind.' },
-  { id:'round',  name:'Round wind',       fan:1,  re:/^Round wind pung/,     ex:[27,27,27],                       hint:'Three of the round wind.' },
-  { id:'kong',   name:'Kong',             fan:1,  re:/Kongs?$/,              ex:[7,7,7,7],                        hint:'Four of the same tile.' },
-  { id:'flower', name:'Own flower',       fan:1,  re:/^Own flower/,          ex:[34],                             hint:'Your seat number.' },
-  { id:'season', name:'Own season',       fan:1,  re:/^Own season/,          ex:[38],                             hint:'Your seat number.' },
+  { id:'red',    name:'Red Dragons',      fan:1,  re:/^Red Dragon pung/,     ex:[31,31,31],                       hint:'A Pung of Red Dragons.' },
+  { id:'green',  name:'Green Dragons',    fan:1,  re:/^Green Dragon pung/,   ex:[32,32,32],                       hint:'A Pung of Green Dragons.' },
+  { id:'white',  name:'White Dragons',    fan:1,  re:/^White Dragon pung/,   ex:[33,33,33],                       hint:'A Pung of White Dragons.' },
+  { id:'seat',   name:'Seat wind',        fan:1,  re:/^Seat wind pung/,      ex:[28,28,28],                       hint:'A Pung of your seat wind, shown on your name plate.' },
+  { id:'round',  name:'Round wind',       fan:1,  re:/^Round wind pung/,     ex:[27,27,27],                       hint:'A Pung of the round wind, shown in the middle of the table.' },
+  { id:'kong',   name:'Kong',             fan:1,  re:/Kongs?$/,              ex:[7,7,7,7],                        hint:'Four of the same tile. Each Kong counts.' },
+  { id:'flower', name:'Own flower',       fan:1,  re:/^Own flower/,          ex:[34],                             hint:'A flower whose number matches your seat.' },
+  { id:'season', name:'Own season',       fan:1,  re:/^Own season/,          ex:[38],                             hint:'A season whose number matches your seat.' },
   { id:'half',   name:'Half Flush',       fan:3,  re:/^Half Flush$/,         ex:[9,10,11,null,14,14,14,null,29,29], hint:'One suit, plus Winds or Dragons.' },
-  { id:'full',   name:'Full Flush',       fan:6,  re:/^Full Flush$/,         ex:[18,19,20,null,22,22,22,null,25,25], hint:'One suit and nothing else.' },
-  { id:'seven',  name:'Seven Pairs',      fan:4,  re:/^Seven Pairs$/,        ex:[1,1,null,9,9,null,20,20,null,33,33], hint:'Seven different pairs, no sets.' },
-  { id:'honors', name:'Only Winds and Dragons', fan:10, re:/^All Honors$/,   ex:[27,27,27,null,31,31,31,null,32,32], hint:'No suit tiles at all.' },
-  { id:'last',   name:'Last tile',        fan:1,  re:/^Last tile of the wall$/, ex:[26],                          hint:'Win on the very last tile.' },
-  { id:'kongwin',name:'Kong replacement', fan:1,  re:/^Win on a Kong replacement$/, ex:[5,5,5,5,null,17],         hint:'Win on the tile after a Kong.' }
+  { id:'full',   name:'Full Flush',       fan:6,  re:/^Full Flush$/,         ex:[18,19,20,null,22,22,22,null,25,25], hint:'Every tile from one suit, and nothing else.' },
+  { id:'seven',  name:'Seven Pairs',      fan:4,  re:/^Seven Pairs$/,        ex:[1,1,null,9,9,null,20,20,null,33,33], hint:'Seven different pairs instead of sets.' },
+  { id:'honors', name:'Only Winds and Dragons', fan:10, re:/^All Honors$/,   ex:[27,27,27,null,31,31,31,null,32,32], hint:'No number tiles at all.' },
+  { id:'last',   name:'Last tile',        fan:1,  re:/^Last tile of the wall$/, ex:[26],                          hint:'Win with the very last tile of the wall.' },
+  { id:'kongwin',name:'Win after a Kong', fan:1,  re:/^Win on a Kong replacement$/, ex:[5,5,5,5,null,17],         hint:'Win with the extra tile you draw after a Kong.' }
 ];
 const stampCount = () => COLLECTION.filter(c => profile.stamps[c.id]).length;
 
@@ -102,18 +102,18 @@ const stampCount = () => COLLECTION.filter(c => profile.stamps[c.id]).length;
 const QUESTS = [
   { id:'win',    text:'Win a hand',                        test:e => e.kind === 'win' },
   { id:'self',   text:'Win on your own draw',              test:e => e.kind === 'win' && e.self },
-  { id:'conc',   text:'Win without taking any tiles',      test:e => e.kind === 'win' && e.concealed },
-  { id:'dragon', text:'Win with a Pung of Dragons',        test:e => e.kind === 'win' && e.names.some(n => /Dragon pung/.test(n)) },
-  { id:'fan3',   text:'Win a hand worth 3 faan or more',   test:e => e.kind === 'win' && e.fan >= 3 },
-  { id:'ron',    text:'Win on someone else\'s discard',     test:e => e.kind === 'win' && !e.self },
-  { id:'pung',   text:'Take a Pung',                       test:e => e.kind === 'claim' && e.type === 'pung' },
-  { id:'chow',   text:'Take a Chow',                       test:e => e.kind === 'claim' && e.type === 'chow' },
+  { id:'conc',   text:'Win without taking any thrown tiles', test:e => e.kind === 'win' && e.concealed },
+  { id:'dragon', text:'Win with three Dragons of a kind',        test:e => e.kind === 'win' && e.names.some(n => /Dragon pung/.test(n)) },
+  { id:'fan3',   text:'Win a hand worth 40 points or more',   test:e => e.kind === 'win' && e.fan >= 3 },
+  { id:'ron',    text:'Win with a tile someone threw away',     test:e => e.kind === 'win' && !e.self },
+  { id:'pung',   text:'Take a thrown tile for a Pung',                     test:e => e.kind === 'claim' && e.type === 'pung' },
+  { id:'chow',   text:'Take a thrown tile for a Chow',                     test:e => e.kind === 'claim' && e.type === 'chow' },
   { id:'kong',   text:'Make a Kong',                       test:e => e.kind === 'kong' },
   { id:'ready',  text:'Get one tile from winning',         test:e => e.kind === 'ready' },
   { id:'three',  text:'Play three hands',                  test:e => e.kind === 'hand' && e.count >= 3 },
   { id:'daily',  text:'Play the Daily Hand',               test:e => e.kind === 'daily' },
   { id:'top2',   text:'Finish a game first or second',     test:e => e.kind === 'match' && e.place <= 2 },
-  { id:'safe',   text:'Finish a hand without paying',      test:e => e.kind === 'hand' && e.paid === 0 }
+  { id:'safe',   text:'Finish a hand without losing points', test:e => e.kind === 'hand' && e.paid === 0 }
 ];
 function todaysQuests(){
   const k = dayKey();
@@ -129,11 +129,11 @@ function questEvent(ev){
   for (const q of todaysQuests()){
     if (profile.quests.done[q.id] || !q.test(ev)) continue;
     profile.quests.done[q.id] = true; profile.themePts++;
-    news.push('Quest done: ' + q.text.toLowerCase() + '.');
+    news.push('Quest complete: ' + q.text.replace(/^./, c => c.toLowerCase()) + '.');
   }
   if (typeof weekEvent === 'function') news.push(...weekEvent(ev));
   const open = THEMES.filter(themeOpen);
-  if (open.length > before) news.push('New table open: ' + open[open.length - 1].name + '. Pick it in Collection, Tables.');
+  if (open.length > before) news.push('New table open: ' + open[open.length - 1].name + '. Choose it in Collection > Tables.');
   return news;
 }
 function stampWin(names){
@@ -156,9 +156,12 @@ function rnd(){
 
 /* one-sentence explanations */
 function explainTile(t){
-  if (t >= 34) return `${tName(t).replace(' (', ', ').replace(')', '')}. Bonus for ${WIND_NAME[(t - 34) % 4]}.`;
-  if (t >= 31) return `${tName(t)}. Three score 1 faan.`;
-  if (t >= 27) return `${tName(t)}. Scores as seat or round wind.`;
+  if (t >= 34) return `${tName(t)}: a bonus tile. It doubles your points if you sit at ${WIND_NAME[(t - 34) % 4]}.`;
+  if (t >= 31) return `${tName(t)}. A Pung of Dragons doubles your points.`;
+  if (t >= 27) return `${tName(t)}. A Pung of it doubles your points if it's your seat wind or the round wind.`;
   const n = numOf(t), a = Math.max(1, Math.min(7, n - 1));
-  return `${tName(t)}. Fits ${a}-${a + 1}-${a + 2}.`;
+  return `${tName(t)}. It fits in a run like ${a}-${a + 1}-${a + 2}.`;
 }
+const hiddenLine = n => n ? `${n} more ${n === 1 ? 'copy is' : 'copies are'} still hidden.` : 'All 4 copies are already showing.';
+/* the scorer counts faan; a player reads "the win is 10 points, and each bonus doubles it" (dblText is in flow.js) */
+const worthText = c => c.id === 'win' ? '10 points' : c.fan >= 7 ? 'Top score' : dblText(c.fan);
