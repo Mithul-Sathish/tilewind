@@ -677,3 +677,6 @@ body.athome #veil::before{background:rgba(10,6,3,.16)}
 .hnew{position:absolute;top:-8px;right:10px;font:600 11px/1 var(--display);font-style:normal;background:#A8322A;color:#FFF3E2;padding:3px 7px 4px;border-radius:4px}
 @media (max-width:600px){.hcards{grid-template-columns:1fr;gap:8px;width:min(360px,92vw)}.hc{min-height:0;padding:9px 12px}.hc small{font-size:13px}}
 @media (max-height:520px){.hcards{gap:8px}.hc{min-height:0;padding:7px 12px 8px}.hc small{display:none}.hc .bar{height:4px}#screen-home .title{padding:14px 26px 12px;gap:10px}.today{display:none}}
+#ctl #bHint.nudge{animation:hintNudge .9s ease-in-out 3;--bc:var(--gold);--fc:#24180E}
+@keyframes hintNudge{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+@media (prefers-reduced-motion:reduce){#ctl #bHint.nudge{animation:none}}

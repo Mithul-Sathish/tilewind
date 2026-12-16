@@ -655,7 +655,9 @@ async function netClaims(from, d){
 function waitHuman(ui){
   return new Promise((res, rej) => {
     const my = token;
-    S.ui = Object.assign({}, ui, { resolve: v => { S.ui = {}; S.callout = null; S.whyOn = null; if (my !== token) rej(ABORT); else res(v); } });
+    // on your own turn, the hint button gives one gentle nudge after 8 quiet seconds (three pulses, then it rests)
+    const hb = typeof document !== 'undefined' && document ? document.getElementById('bHint') : null, nudge = ui.mode === 'discard' && hb && settings.coach > 0 && S.mode !== 'lesson' ? setTimeout(() => hb.classList.add('nudge'), 8000) : 0;
+    S.ui = Object.assign({}, ui, { resolve: v => { clearTimeout(nudge); if (hb) hb.classList.remove('nudge'); S.ui = {}; S.callout = null; S.whyOn = null; if (my !== token) rej(ABORT); else res(v); } });
     S.callout = ui.callout || null;
     render();
     if (ui.mode === 'discard') setTimeout(() => { const f = document.querySelector('#hand .tile.drawn') || document.querySelector('#hand .tile:last-child'); if (f && document.activeElement && document.activeElement.closest && document.activeElement.closest('#hand')) f.focus(); }, 0);
