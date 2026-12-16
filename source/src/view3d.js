@@ -8,7 +8,7 @@ const V = (() => {
 const T3 = window.THREE;
 const TW = 1, TL = 1.33, TH = 0.7, DEG = Math.PI / 180;
 let renderer = null, canvas = null, W = 1, H = 1, handH = 0, stripH = 0, rows = 1, ok = false, mode = 'none';
-let slowUntil = 0, tier = 1, qN = 0, qSum = 0, qSkip = 40, pxCap = 2, theme = null, weakGpu = false, shadowDirty = 2, driftOnly = false, lastDraw = 0;
+let slowUntil = 0, tier = 1, qHold = 0, qF = [], fps30 = false, softGL = false, pxCap = 2, theme = null, weakGpu = false, shadowDirty = 2, driftOnly = false, lastDraw = 0;
 const par = { x: 0, z: 0, tx: 0, tz: 0 };
 let cos = { back: null, lamp: null, tint: 0xffffff, light: false }, settle = 0, settleV = 0, flick = 0;
 let running = false, lastT = 0, needFrame = false;
@@ -24,7 +24,7 @@ const STILL_ORDER = [...Array(144).keys()].sort((a, b) => rand(a + 7) - rand(b +
 /* ---------- geometry ---------- */
 function roundedBox(w, h, d, seg, r){
   seg = seg * 2 + 1; r = Math.min(w / 2, h / 2, d / 2, r);
-  const g = new T3.BoxGeometry(1, 1, 1, seg, seg, seg).toNonIndexed();
+  const g = new T3.BoxGeometry(1, 1, 1, seg, seg, seg); // indexed: each vertex is moved once, and drawn for every triangle that shares it
   const pos = g.attributes.position.array, nor = g.attributes.normal.array, uv = g.attributes.uv.array;
   const box = new T3.Vector3(w, h, d).divideScalar(2).subScalar(r);
   const p = new T3.Vector3(), n = new T3.Vector3(), half = .5 / seg;
@@ -39,16 +39,18 @@ function roundedBox(w, h, d, seg, r){
   return g;
 }
 function merge(geos){
-  let count = 0; for (const g of geos) count += g.attributes.position.count;
-  const P = new Float32Array(count * 3), N = new Float32Array(count * 3), U = new Float32Array(count * 2);
-  const out = new T3.BufferGeometry(); let o = 0;
+  let count = 0, icount = 0; for (const g of geos){ count += g.attributes.position.count; icount += g.index ? g.index.count : g.attributes.position.count; }
+  const P = new Float32Array(count * 3), N = new Float32Array(count * 3), U = new Float32Array(count * 2), I = new (count > 65535 ? Uint32Array : Uint16Array)(icount);
+  const out = new T3.BufferGeometry(); let o = 0, io = 0;
   geos.forEach((g, i) => {
     const c = g.attributes.position.count;
     P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3);
     if (g.attributes.uv) U.set(g.attributes.uv.array, o * 2);
-    out.addGroup(o, c, i); o += c;
+    const ic = g.index ? g.index.count : c;
+    for (let k = 0; k < ic; k++) I[io + k] = o + (g.index ? g.index.array[k] : k);
+    out.addGroup(io, ic, i); o += c; io += ic;
   });
-  out.setAttribute('position', new T3.BufferAttribute(P, 3)); out.setAttribute('normal', new T3.BufferAttribute(N, 3)); out.setAttribute('uv', new T3.BufferAttribute(U, 2));
+  out.setAttribute('position', new T3.BufferAttribute(P, 3)); out.setAttribute('normal', new T3.BufferAttribute(N, 3)); out.setAttribute('uv', new T3.BufferAttribute(U, 2)); out.setIndex(new T3.BufferAttribute(I, 1));
   out.computeBoundingSphere(); out.computeBoundingBox();
   return out;
 }
@@ -59,8 +61,13 @@ let bodyGeo, rimGeo, faceGeos = [], shadowGeo;
 function canvasTex(w, h, draw, srgb = true){
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = new T3.CanvasTexture(c); if (srgb) t.colorSpace = T3.SRGBColorSpace;
-  t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t;
+  t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = aniso(); return t;
 }
+/* sharp textures at a slant cost many reads a pixel: the Low look keeps them for the tile faces only */
+const aniso = (face) => tier === 0 ? (face ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : 1) : renderer.capabilities.getMaxAnisotropy();
+/* a sine from a table, for the textures made while the game loads (Math.sin a million times was most of the load) */
+const SINT = new Float32Array(4096); for (let i = 0; i < 4096; i++) SINT[i] = Math.sin(i / 4096 * Math.PI * 2);
+const fsin = a => SINT[(a * 651.8986469 | 0) & 4095];
 function heightToNormal(ctx, w, h, field, strength){
   const img = ctx.createImageData(w, h), d = img.data;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){
@@ -80,9 +87,9 @@ function feltNormal(){
     heightToNormal(ctx, w, h, f, 2.2);
   }, false);
 }
-function feltColor(){
+function feltColor(n = 1024){
   // fine fibre noise, plus slow patches where the nap has been brushed one way or the other
-  return canvasTex(1024, 1024, (ctx, w, h) => {
+  return canvasTex(n, n, (ctx, w, h) => {
     const img = ctx.createImageData(w, h), d = img.data, N = 14, lo = new Float32Array((N + 1) * (N + 1));
     for (let i = 0; i < lo.length; i++) lo[i] = Math.random();
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){
@@ -107,16 +114,24 @@ function scratchTex(){
     }
   }, false);
 }
-function woodTex(base = [64, 38, 22]){
-  return canvasTex(1024, 512, (ctx, w, h) => {
+function woodTex(base = [64, 38, 22], lo = tier === 0){
+  // drawn at half size on the Low look: the same grain, a quarter of the pixels
+  const W0 = 1024, H0 = 512, w = lo ? 512 : W0, h = lo ? 256 : H0, k = W0 / w;
+  return canvasTex(w, h, (ctx, w, h) => {
     const img = ctx.createImageData(w, h), d = img.data;
     const ph = Array.from({ length: 6 }, () => Math.random() * 6.28);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){
-      const warp = Math.sin(x * .004 + ph[0]) * 18 + Math.sin(x * .013 + ph[1]) * 5 + Math.sin(x * .0011 + y * .01 + ph[2]) * 9;
-      const g = Math.sin((y + warp) * .16 + Math.sin(x * .002 + ph[3]) * 2);
-      const ring = Math.pow(Math.abs(g), 8), fleck = Math.random() * .06;
-      const f = .86 + .12 * Math.sin((y + warp * .5) * .045 + ph[4]) - ring * .2 - fleck;
-      const i = (y * w + x) * 4; d[i] = base[0] * f * 1.25; d[i + 1] = base[1] * f * 1.25; d[i + 2] = base[2] * f * 1.25; d[i + 3] = 255;
+    // everything that depends on x alone, once a column; sin(a + b) split so the slanted term needs no sine a pixel
+    const A = new Float32Array(w), B = new Float32Array(w), SX = new Float32Array(w), CX = new Float32Array(w);
+    for (let x = 0; x < w; x++){ const X = x * k; A[x] = Math.sin(X * .004 + ph[0]) * 18 + Math.sin(X * .013 + ph[1]) * 5; B[x] = Math.sin(X * .002 + ph[3]) * 2; SX[x] = Math.sin(X * .0011 + ph[2]); CX[x] = Math.cos(X * .0011 + ph[2]); }
+    const r0 = base[0] * 1.25, r1 = base[1] * 1.25, r2 = base[2] * 1.25;
+    for (let y = 0; y < h; y++){
+      const Y = y * k, sy = Math.sin(Y * .01), cy = Math.cos(Y * .01);
+      for (let x = 0; x < w; x++){
+        const warp = A[x] + (SX[x] * cy + CX[x] * sy) * 9;
+        const g = fsin((Y + warp) * .16 + B[x]), g2 = g * g, g4 = g2 * g2, ring = g4 * g4, fleck = Math.random() * .06;
+        const f = .86 + .12 * fsin((Y + warp * .5) * .045 + ph[4]) - ring * .2 - fleck;
+        const i = (y * w + x) * 4; d[i] = r0 * f; d[i + 1] = r1 * f; d[i + 2] = r2 * f; d[i + 3] = 255;
+      }
     }
     ctx.putImageData(img, 0, 0);
   });
@@ -133,7 +148,7 @@ function shadowTex(){
 /* ---------- the face atlas: 42 faces drawn once, plus a carving map ---------- */
 let atlasTex, bumpTex, CW = 512, CH = 680, COLS = 8, AW, AH;
 async function buildAtlas(){
-  const small = Math.min(innerWidth, innerHeight) < 560 || renderer.capabilities.maxTextureSize < 4096;
+  const small = tier === 0 || Math.min(innerWidth, innerHeight) < 560 || renderer.capabilities.maxTextureSize < 4096; // the Low look: faces at 256 texels wide, still finer than any tile on a laptop screen, a quarter of the memory
   if (small){ CW = 256; CH = 340; }
   else if (tier === 2 && renderer.capabilities.maxTextureSize >= 8192){ CW = 768; CH = 1020; }
   AW = CW * COLS; AH = CH * 6;
@@ -147,7 +162,7 @@ async function buildAtlas(){
   await img.decode();
   g.filter = 'saturate(1.25) contrast(1.06)'; g.drawImage(img, 0, 0); g.filter = 'none';
   atlasBase = document.createElement('canvas'); atlasBase.width = AW; atlasBase.height = AH; atlasBase.getContext('2d').drawImage(c, 0, 0);
-  atlasTex = new T3.CanvasTexture(c); atlasTex.colorSpace = T3.SRGBColorSpace; atlasTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  atlasTex = new T3.CanvasTexture(c); atlasTex.colorSpace = T3.SRGBColorSpace; atlasTex.anisotropy = aniso(true);
   // carving: ink sits slightly below the ivory, with a soft edge
   const bw = AW / 2, bh = AH / 2, b = document.createElement('canvas'); b.width = bw; b.height = bh;
   const bg = b.getContext('2d'); bg.drawImage(c, 0, 0, bw, bh);
@@ -198,9 +213,9 @@ function faceGeo(t){
 /* ---------- materials ---------- */
 const M = {};
 function makeMaterials(){
-  const sc = scratchTex(); sc.repeat.set(3, 3);
-  M.ivory = new T3.MeshPhysicalMaterial({ color: 0xEFE6D2, roughness: .42, roughnessMap: sc, clearcoat: .38, clearcoatRoughness: .26, clearcoatRoughnessMap: sc, envMapIntensity: .6, specularIntensity: .55, sheen: .35, sheenColor: new T3.Color(0xE8B98A), sheenRoughness: .5 });
-  M.jade = new T3.MeshPhysicalMaterial({ color: 0x1d4734, roughness: .36, roughnessMap: sc, clearcoat: .9, clearcoatRoughness: .2, clearcoatRoughnessMap: sc, envMapIntensity: .35 });
+  const lo = tier === 0;
+  M.ivory = new T3.MeshPhysicalMaterial({ color: 0xEFE6D2, roughness: .42, clearcoat: .38, clearcoatRoughness: .26, envMapIntensity: .6, specularIntensity: .55, sheen: .35, sheenColor: new T3.Color(0xE8B98A), sheenRoughness: .5 });
+  M.jade = new T3.MeshPhysicalMaterial({ color: 0x1d4734, roughness: .36, clearcoat: .9, clearcoatRoughness: .2, envMapIntensity: .35 });
   M.seam = new T3.MeshStandardMaterial({ color: 0x1a1d18, roughness: .85 });
   M.face = new T3.MeshPhysicalMaterial({ color: 0xffffff, map: atlasTex, bumpMap: bumpTex, bumpScale: 2.2, roughness: .35, clearcoat: .5, clearcoatRoughness: .3, envMapIntensity: .55, specularIntensity: .55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   M.rim = new T3.MeshBasicMaterial({ color: 0xD9AE55, side: T3.BackSide });
@@ -208,24 +223,81 @@ function makeMaterials(){
   M.rimDead = new T3.MeshBasicMaterial({ color: 0x9CC4DA, side: T3.BackSide, transparent: true, opacity: .85 });
   M.shadow = new T3.MeshBasicMaterial({ map: shadowTex(), color: 0x000000, transparent: true, depthWrite: false, opacity: .5 });
   M.shadow.map.wrapS = M.shadow.map.wrapT = T3.ClampToEdgeWrapping;
-  const fn = feltNormal(); fn.repeat.set(7, 7);
-  const fc = feltColor(); fc.repeat.set(1, 1);
-  M.felt = new T3.MeshPhysicalMaterial({ color: 0x1D4636, map: fc, roughness: 1, sheen: 1, sheenColor: new T3.Color(0x5a9a78), sheenRoughness: .48, normalMap: fn, normalScale: new T3.Vector2(1.1, 1.1), envMapIntensity: .12 });
+  const fc = feltColor(lo ? 512 : 1024); fc.repeat.set(1, 1);
+  M.felt = new T3.MeshPhysicalMaterial({ color: 0x1D4636, map: fc, roughness: 1, sheen: 1, sheenColor: new T3.Color(0x5a9a78), sheenRoughness: .48, normalScale: new T3.Vector2(1.1, 1.1), envMapIntensity: .12 });
+  M.felt.userData.ambK = .6; // the Low look's cloth: its sheen and soft highlight are gone, so it takes more of the plain light
   const wood = woodTex([74, 44, 26]); wood.repeat.set(.4, .5); woodDark = wood;
-  woodLight = woodTex([150, 108, 66]); woodLight.repeat.set(.4, .5);
   M.bone = new T3.MeshPhysicalMaterial({ color: 0xE9DFC8, roughness: .45, clearcoat: .3, clearcoatRoughness: .4, envMapIntensity: .4 });
   M.walnut = new T3.MeshPhysicalMaterial({ color: 0xffffff, map: wood, roughness: .5, clearcoat: .3, clearcoatRoughness: .4, envMapIntensity: .4 });
-  const wood2 = woodTex([70, 42, 24]); wood2.repeat.set(.07, .07);
-  M.walnutTop = new T3.MeshPhysicalMaterial({ color: 0xffffff, map: wood2, roughness: .5, clearcoat: .35, clearcoatRoughness: .4, envMapIntensity: .3 });
   const rackWood = woodTex([118, 74, 42]); rackWood.repeat.set(.5, 1.4);
-  const rackPale = woodTex([196, 158, 108]); rackPale.repeat.set(.5, 1.4); M.rackMaps = { dark: rackWood, light: rackPale };
+  let rackPale = null; // the pale rack and the light rail are made the first time a table or a rack asks for them
+  M.rackMaps = { dark: rackWood, get light(){ if (!rackPale){ rackPale = woodTex([196, 158, 108]); rackPale.repeat.set(.5, 1.4); } return rackPale; } };
   M.rack = new T3.MeshPhysicalMaterial({ color: 0xffffff, map: rackWood, roughness: .4, clearcoat: .6, clearcoatRoughness: .3, envMapIntensity: .45 });
-  M.brass = new T3.MeshStandardMaterial({ color: 0xC9A24A, metalness: .9, roughness: .42, roughnessMap: sc, envMapIntensity: 1.1 });
-  const fl = woodTex([46, 32, 22]); fl.repeat.set(16, 34); M.floor = new T3.MeshStandardMaterial({ color: 0x5a5048, map: fl, roughness: .9 });
+  M.brass = new T3.MeshStandardMaterial({ color: 0xC9A24A, metalness: .9, roughness: .42, envMapIntensity: 1.1 });
+  M.floor = new T3.MeshStandardMaterial({ color: 0x5a5048, roughness: .9 }); // its planks are drawn with the room
+  if (!lo) richMaps();
+}
+/* the fine detail only the High and Medium looks can show: scratches in the gloss, the fibres of the felt */
+let richDone = false;
+function richMaps(){
+  if (richDone || !M.ivory) return; richDone = true;
+  const sc = scratchTex(); sc.repeat.set(3, 3);
+  for (const m of [M.ivory, M.jade]){ m.roughnessMap = sc; m.clearcoatRoughnessMap = sc; m.needsUpdate = true; }
+  M.brass.roughnessMap = sc; M.brass.needsUpdate = true;
+  for (const [src, m] of INST) if (src === M.ivory){ m.roughnessMap = sc; m.clearcoatRoughnessMap = sc; m.needsUpdate = true; }
+  const fn = feltNormal(); fn.repeat.set(7, 7); M.felt.normalMap = fn; M.felt.needsUpdate = true;
 }
 const BODY_MATS = () => [M.ivory, M.jade, M.seam];
-let woodDark, woodLight;
+let woodDark, woodLight = null;
+const lightWood = () => { if (!woodLight){ woodLight = woodTex([150, 108, 66]); woodLight.repeat.set(.4, .5); } return woodLight; };
 
+/* ---------- the Low look: plain lit materials in place of the physically based ones ----------
+   Every glossy surface becomes Phong (one highlight, no reflections of the room), every matte one Lambert. They share
+   their colours with the rich materials, so a new table or a new rack changes both; maps and glow are copied each frame. */
+const LITE = new Map();
+function liteOf(m){
+  if (!m || !m.isMeshStandardMaterial) return m;
+  let l = LITE.get(m); if (l) return l;
+  const metal = m.metalness > .5, gloss = metal || m.roughness < .6 || (m.userData.cc != null ? m.userData.cc : m.clearcoat) > 0;
+  const o = { map: m.map, transparent: m.transparent, opacity: m.opacity, side: m.side, depthWrite: m.depthWrite, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity, bumpMap: m.bumpMap, bumpScale: m.bumpScale };
+  if (gloss){ const sh = Math.max(8, Math.min(90, 2 / Math.pow(Math.max(.2, m.roughness), 4) - 2)); l = new T3.MeshPhongMaterial(Object.assign(o, { shininess: sh, specular: metal ? m.color.clone().multiplyScalar(.75) : new T3.Color(.05, .05, .05).multiplyScalar(1 + (m.userData.cc != null ? m.userData.cc : m.clearcoat) * 1.5) })); }
+  else l = new T3.MeshLambertMaterial(o);
+  l.userData.k = metal ? .55 : 1; // a metal shows its colour in reflections the Low look does not draw: some of it goes to plain colour instead
+  if (l.userData.k === 1) l.color = m.color; else l.color.copy(m.color).multiplyScalar(l.userData.k);
+  l.emissive = m.emissive; l.name = m.name;
+  // the soft light the room's reflections gave each surface comes back as plain ambient light, in the same measure as each surface took it
+  const amb = { value: m.userData.ambK != null ? m.userData.ambK : m.envMapIntensity != null ? m.envMapIntensity : 1 };
+  const prev = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, key = (prev ? m.customProgramCacheKey() : '') + 'L';
+  l.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uAmbK = amb;
+    sh.fragmentShader = 'uniform float uAmbK;\n' + sh.fragmentShader.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );', 'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor ) * uAmbK;');
+  };
+  l.customProgramCacheKey = () => key;
+  LITE.set(m, l); return l;
+}
+function syncLite(){
+  for (const [m, l] of LITE){
+    if (l.map !== m.map){ l.map = m.map; l.needsUpdate = true; }
+    l.emissiveIntensity = m.emissiveIntensity; l.opacity = m.opacity;
+    if (l.userData.k !== 1) l.color.copy(m.color).multiplyScalar(l.userData.k);
+  }
+}
+/* put an object in the current look: its own rich material, or the plain stand-in. The rich one is kept on the object */
+function dress(o){
+  if (!o.material) return;
+  let rich = o.userData.rich;
+  if (!rich){ if (![].concat(o.material).some(m => m.isMeshStandardMaterial)) return; rich = o.userData.rich = o.material; }
+  const cast = tier > 0;
+  [].concat(rich).forEach(m => {
+    if (m.isMeshPhysicalMaterial){ const u = m.userData; if (u.cc == null){ u.cc = m.clearcoat; u.sh = m.sheen; } m.clearcoat = cast ? u.cc : 0; m.sheen = cast ? u.sh : 0; }
+    m.needsUpdate = true;
+  });
+  o.material = tier === 0 ? (Array.isArray(rich) ? rich.map(liteOf) : liteOf(rich)) : rich;
+}
+/* the room's reflections, made the first time a look needs them (the Low look never does; the tile pictures do) */
+let envTex = null;
+function envMap(){ if (!envTex){ const pm = new T3.PMREMGenerator(renderer); envTex = pm.fromScene(roomEnv(), .04).texture; pm.dispose(); } return envTex; }
 /* ---------- a soft room for reflections (after three.js RoomEnvironment, MIT) ---------- */
 function roomEnv(){
   const s = new T3.Scene(), box = new T3.BoxGeometry(); box.deleteAttribute('uv');
@@ -242,7 +314,7 @@ const seatLines = [];
 let spot, hspot, hemiMain, turnSpot, felt, floor, rail, rackGroup, rackBars = [], tipDot, rackLedge;
 const plaques = [], lampCol = new T3.Color(0xFFE2B8), warmCol = new T3.Color(0xFFC98A);
 let marker = null, dealerDisc = null, warm = 0, warmT = 0, turnI = 0, turnIT = 0; const turnPos = new T3.Vector3(0, 0, 9), turnPosT = new T3.Vector3(0, 0, 9);
-const KEY_T = 11.5, KEY_H = 5;
+const KEY_T = 11.5, KEY_H = 5, ambs = [];
 const lightsFor = (sc, isHand) => {
   const key = new T3.SpotLight(0xFFE2B8, isHand ? KEY_H : KEY_T, 0, isHand ? .7 : .46, isHand ? 1 : .85, 0); // v11: one lamp over the table, the rail and room fall away into the dark
   if (isHand){ key.position.set(-7, 10, 16); key.target.position.set(0, 0, 0); }
@@ -252,6 +324,7 @@ const lightsFor = (sc, isHand) => {
   sc.add(key, key.target);
   const hemi = new T3.HemisphereLight(0xb9cad8, 0x2c4a3a, isHand ? .35 : .24); sc.add(hemi); if (!isHand) hemiMain = hemi;
   const fill = new T3.DirectionalLight(0xa9bccd, isHand ? .2 : .18); fill.position.set(10, 8, 14); sc.add(fill);
+  const amb = new T3.AmbientLight(0xfff0dc, 0); amb.userData.lo = isHand ? 1.25 : 1; sc.add(amb); ambs.push(amb); // the Low look has no room reflections: this light stands in for the glow they give
   return key;
 };
 /* ---------- v12: the room. A wood floor, a rug under the table, paper screens lit from behind on three walls,
@@ -349,8 +422,8 @@ function buildTable(){
   for (let s = 0; s < 4; s++){
     const g = new T3.Group(), [x, z] = seatXZ(s, 0, 13.95);
     const base = new T3.Mesh(roundedBox(8.6, .24, 1.44, 2, .08), M.brass); base.castShadow = true; base.receiveShadow = true;
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 160;
-    const tex = new T3.CanvasTexture(c); tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const c = document.createElement('canvas'), ps = tier === 0 ? .5 : 1; c.width = 1024 * ps; c.height = 160 * ps; // the Low look: half size, a quarter of the pixels to send each time the score counts
+    const tex = new T3.CanvasTexture(c); tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = aniso(true);
     const mat = new T3.MeshPhysicalMaterial({ map: tex, roughness: .62, clearcoat: .25, clearcoatRoughness: .5, envMapIntensity: .35, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
     const top = new T3.Mesh(new T3.PlaneGeometry(8.44, 1.3), mat); top.rotation.x = -Math.PI / 2; top.position.y = .122; top.receiveShadow = true;
     g.add(base, top); g.position.set(x, .83, z); g.rotation.order = 'YXZ'; g.rotation.y = (s === 2 ? 0 : s * 90) * DEG; g.visible = false; scene.add(g);
@@ -365,8 +438,8 @@ function buildTable(){
   {
     const g = new T3.Group();
     const ring = new T3.Mesh(new T3.CylinderGeometry(2.2, 2.28, .3, 72), M.brass); ring.position.y = .15; ring.castShadow = true; ring.receiveShadow = true;
-    const c = document.createElement('canvas'); c.width = c.height = 512;
-    const tex = new T3.CanvasTexture(c); tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const c = document.createElement('canvas'); c.width = c.height = tier === 0 ? 256 : 512;
+    const tex = new T3.CanvasTexture(c); tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = aniso(true);
     const top = new T3.Mesh(new T3.CircleGeometry(2.08, 64), new T3.MeshPhysicalMaterial({ map: tex, roughness: .4, clearcoat: .4, clearcoatRoughness: .35, envMapIntensity: .4 })); top.rotation.x = -Math.PI / 2; top.position.y = .302; top.receiveShadow = true;
     g.add(ring, top); g.visible = false; g.scale.setScalar(.6); scene.add(g); marker = { g, top, c, tex, key: '' };
     const dc = document.createElement('canvas'); dc.width = dc.height = 128; const dg = dc.getContext('2d');
@@ -385,13 +458,22 @@ function drawPlaque(s){
   P.wind = w;
   const key = [P.shown, w, portrait, on, theme && theme.id, p.name].join();
   if (P.key === key) return; P.key = key;
-  const g = P.c.getContext('2d'), a = SEAT[s];
+  const g = P.c.getContext('2d'), a = SEAT[s], ps = P.c.width / 1024;
+  g.setTransform(ps, 0, 0, ps, 0, 0);
   // v11: an ebony plate set in brass, the name and score gilded, the seat's colour only on a small lacquer seal
-  g.fillStyle = '#16110D'; g.fillRect(0, 0, 1024, 160);
-  for (let i = 0; i < 60; i++){ g.fillStyle = `rgba(90,62,40,${.05 + rand(i * 3 + s * 211) * .06})`; g.fillRect(0, rand(i * 3 + 1 + s * 211) * 160, 1024, 1 + rand(i * 3 + 2 + s * 211) * 2); } // fixed grain: never draws on the game's random numbers
-  g.strokeStyle = 'rgba(214,180,106,.55)'; g.lineWidth = 3; g.strokeRect(8, 8, 1008, 144);
-  g.fillStyle = a.lac; g.fillRect(22, 22, 116, 116);
-  g.fillStyle = '#F4EAD5'; g.textBaseline = 'middle'; g.font = "92px TWbrush"; g.textAlign = 'center'; g.fillText(WIND_HAN[w], 80, 84);
+  // the plate, the grain and the seal are drawn once for each wind and kept: while a score counts only the lettering is drawn again
+  const bk = w + ':' + P.c.width;
+  if (P.bgKey !== bk){
+    const b = P.bg || (P.bg = document.createElement('canvas')); b.width = P.c.width; b.height = P.c.height; const bg = b.getContext('2d'); bg.setTransform(ps, 0, 0, ps, 0, 0);
+    bg.fillStyle = '#16110D'; bg.fillRect(0, 0, 1024, 160);
+    for (let i = 0; i < 60; i++){ bg.fillStyle = `rgba(90,62,40,${.05 + rand(i * 3 + s * 211) * .06})`; bg.fillRect(0, rand(i * 3 + 1 + s * 211) * 160, 1024, 1 + rand(i * 3 + 2 + s * 211) * 2); } // fixed grain: never draws on the game's random numbers
+    bg.strokeStyle = 'rgba(214,180,106,.55)'; bg.lineWidth = 3; bg.strokeRect(8, 8, 1008, 144);
+    bg.fillStyle = a.lac; bg.fillRect(22, 22, 116, 116);
+    bg.fillStyle = '#F4EAD5'; bg.textBaseline = 'middle'; bg.font = "92px TWbrush"; bg.textAlign = 'center'; bg.fillText(WIND_HAN[w], 80, 84);
+    P.bgKey = bk;
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(P.bg, 0, 0); g.setTransform(ps, 0, 0, ps, 0, 0);
+  g.textBaseline = 'middle';
   const gold = on ? '#F2D58E' : '#CFAE66';
   g.fillStyle = gold; g.font = "600 74px TWdisplay"; g.textAlign = 'left'; g.fillText(s === 0 ? 'You' : p.name, 170, 86, 440);
   g.font = "600 104px TWdisplay"; g.textAlign = 'right'; g.fillText(String(P.shown), 992, 88);
@@ -403,7 +485,7 @@ function drawMarker(force){
   if (!force && marker.wind != null && marker.wind !== S.roundWind && fixIn > .5 && !reduced()){ if (flipF < 0){ flipF = 0; flipWind = S.roundWind; wake(); } return; }
   if (!force && flipF >= 0 && flipF < .5) return;
   if (marker.key === key) return; marker.key = key; marker.wind = S.roundWind;
-  const g = marker.c.getContext('2d');
+  const g = marker.c.getContext('2d'), ms = marker.c.width / 512; g.setTransform(ms, 0, 0, ms, 0, 0);
   g.fillStyle = '#E9DFC8'; g.fillRect(0, 0, 512, 512);
   g.strokeStyle = '#B3261E'; g.lineWidth = 5; g.beginPath(); g.arc(256, 256, 232, 0, 7); g.stroke();
   g.fillStyle = '#B3261E'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = "216px TWbrush"; g.fillText(WIND_HAN[S.roundWind], 256, 180);
@@ -441,7 +523,7 @@ function retype(id, t){
   const h = hand.get(id); if (h){ h.t = t; h.face.geometry = faceGeos[t]; }
 }
 function resetTypes(){ for (let id = 0; id < 144; id++) retype(id, typeOf0(id)); }
-function makeTileMesh(t, own){
+function makeTileMesh(t, own, batched){
   const g = new T3.Group();
   const mats = own ? [M.ivory.clone(), M.jade, M.seam] : BODY_MATS();
   const body = new T3.Mesh(bodyGeo, mats); body.castShadow = true; body.receiveShadow = true;
@@ -450,7 +532,56 @@ function makeTileMesh(t, own){
   const rim = new T3.Mesh(rimGeo, M.rim); rim.visible = false; rim.scale.set(1.055, 1.07, 1.045);
   g.add(rim, body, face);
   g.rotation.order = 'YXZ';
+  if (batched){ // drawn by the batch below: these stay for picking and for the motion code, never drawn themselves
+    body.visible = face.visible = false;
+    for (const m of [rim, body, face]){ m.updateMatrix(); m.matrixAutoUpdate = false; }
+  }
   return { g, body, face, rim, mats, fmat };
+}
+/* ---------- every tile in one draw: the bodies, the faces and the contact shadows each go to the GPU as a single
+   instanced draw (three for the bodies' ivory, back and seam), not one draw per tile. 700 draws a frame became 5. ---------- */
+let mainB = null, handB = null; const INST = [];
+function instMat(m, glow){
+  const out = m.clone(), face = !!m.map && m.map === atlasTex;
+  out.onBeforeCompile = sh => {
+    if (face){ sh.vertexShader = 'attribute vec2 aFace;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv += aFace;\n#endif\n#ifdef USE_BUMPMAP\nvBumpMapUv += aFace;\n#endif'); }
+    if (glow){
+      sh.vertexShader = 'attribute float aGlow;\nvarying float vGlow;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+      sh.fragmentShader = 'varying float vGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .93, .82) * vGlow;');
+    }
+  };
+  const key = 'tw' + (face ? 'f' : '') + (glow ? 'g' : ''); out.customProgramCacheKey = () => key;
+  INST.push([m, out]); return out;
+}
+function makeBatch(sc, glow, shadows){
+  const N = 144, bg = new T3.BufferGeometry(), fg = faceGeos[0].clone();
+  for (const k of ['position', 'normal', 'uv']) bg.setAttribute(k, bodyGeo.attributes[k]);
+  bg.setIndex(bodyGeo.index); for (const gr of bodyGeo.groups) bg.addGroup(gr.start, gr.count, gr.materialIndex);
+  const bodyMats = [glow ? instMat(M.ivory, true) : M.ivory, M.jade, M.seam], faceMat = instMat(M.face, glow);
+  const body = new T3.InstancedMesh(bg, bodyMats, N), face = new T3.InstancedMesh(fg, faceMat, N);
+  body.instanceMatrix.setUsage(T3.DynamicDrawUsage); face.instanceMatrix = body.instanceMatrix;
+  const aFace = new T3.InstancedBufferAttribute(new Float32Array(N * 2), 2).setUsage(T3.DynamicDrawUsage); fg.setAttribute('aFace', aFace);
+  let aGlow = null;
+  if (glow){ aGlow = new T3.InstancedBufferAttribute(new Float32Array(N), 1).setUsage(T3.DynamicDrawUsage); bg.setAttribute('aGlow', aGlow); fg.setAttribute('aGlow', aGlow); }
+  body.castShadow = body.receiveShadow = true; face.receiveShadow = true;
+  const B = { body, face, aFace, aGlow, sh: null };
+  if (shadows){ B.sh = new T3.InstancedMesh(shadowGeo, M.shadow, N); B.sh.instanceMatrix.setUsage(T3.DynamicDrawUsage); B.sh.renderOrder = 1; }
+  for (const m of [body, face, B.sh]) if (m){ m.frustumCulled = false; m.count = 0; sc.add(m); }
+  return B;
+}
+function fillBatch(B, list){
+  const mA = B.body.instanceMatrix.array, fA = B.aFace.array, gA = B.aGlow && B.aGlow.array, sA = B.sh && B.sh.instanceMatrix.array;
+  let k = 0, j = 0;
+  for (const o of list){
+    if (sA && o.shadow.visible){ sA.set(o.shadow.matrixWorld.elements, j * 16); j++; }
+    if (!o.g.visible) continue;
+    mA.set(o.g.matrixWorld.elements, k * 16);
+    const t = o.t; fA[k * 2] = (t % COLS) * CW / AW; fA[k * 2 + 1] = -Math.floor(t / COLS) * CH / AH;
+    if (gA) gA[k] = o.mats[0].emissive ? o.mats[0].emissive.r : 0;
+    k++;
+  }
+  B.body.count = B.face.count = k; B.body.instanceMatrix.needsUpdate = true; B.aFace.needsUpdate = true; if (gA) B.aGlow.needsUpdate = true;
+  if (sA){ B.sh.count = j; B.sh.instanceMatrix.needsUpdate = true; }
 }
 function newState(o){
   return Object.assign(o, { pos: new T3.Vector3(), vel: new T3.Vector3(), rot: new T3.Vector3(), rvel: new T3.Vector3(), sc: 1, sv: 0,
@@ -458,15 +589,15 @@ function newState(o){
 }
 function buildTiles(){
   for (let id = 0; id < 144; id++){
-    const t = typeOf(id), m = makeTileMesh(t, false);
+    const t = typeOf(id), m = makeTileMesh(t, false, true);
     m.g.visible = false; scene.add(m.g);
-    const sh = new T3.Mesh(shadowGeo, M.shadow); sh.rotation.order = 'YXZ'; sh.visible = false; sh.renderOrder = 1; scene.add(sh);
+    const sh = new T3.Mesh(shadowGeo, M.shadow); sh.rotation.order = 'YXZ'; sh.visible = false; sh.renderOrder = 1; sh.layers.set(1); scene.add(sh); // placed by the motion code, drawn by the batch
     tiles.push(newState({ id, t, ...m, shadow: sh, where: 'none', xferAt: 0 }));
   }
 }
 function handTile(id){
   let h = hand.get(id);
-  if (!h){ h = newState({ id, t: typeOf(id), ...makeTileMesh(typeOf(id), true) }); h.g.visible = false; hscene.add(h.g); hand.set(id, h); }
+  if (!h){ h = newState({ id, t: typeOf(id), ...makeTileMesh(typeOf(id), true, true) }); h.g.visible = false; hscene.add(h.g); hand.set(id, h); }
   return h;
 }
 
@@ -524,6 +655,7 @@ function layoutRack(){
   const len = rows === 1 ? 16.4 : 8.9;
   const a = rackBar(len); rackGroup.add(a); rackBars.push(a);
   if (rows === 2){ const b = rackBar(len); b.position.set(0, .98, -1.3); const riser = new T3.Mesh(roundedBox(len, .98, 1.2, 2, .06), M.rack); riser.position.set(0, .49, -1.3); riser.castShadow = riser.receiveShadow = true; rackGroup.add(riser); rackBars.push(riser); rackGroup.add(b); rackBars.push(b); }
+  rackGroup.traverse(dress);
 }
 
 /* ---------- motion: authored tweens ----------
@@ -743,6 +875,8 @@ function invalidate(){ wake(); }
 function frame(now){
   // the title screen drifts with nothing else moving: draw it at 30 frames a second, it reads the same and costs half
   if (driftOnly && !needFrame && now - lastDraw < 31){ requestAnimationFrame(frame); return; }
+  // a machine that cannot hold 60 draws an even 30 instead of a ragged 40: every other screen refresh
+  if (fps30 && now - lastDraw < 24 && !window.TW_fast){ requestAnimationFrame(frame); return; }
   lastDraw = now;
   const raw = now - lastT, dt = Math.min(.05, raw / 1000); lastT = now;
   let busy = false;
@@ -790,9 +924,14 @@ function frame(now){
   if (prof.on){ if (prof.sync){ const g = renderer.getContext(), px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } prof.frames.push({ l: prof.label, raw, cost: performance.now() - c0, js: c0 - now }); }
   window.TW_busy = busy;
   // hold the frame rate: give up shadow quality first, resolution last
-  if (busy && !window.TW_fast && raw < 120){
-    if (qSkip > 0) qSkip--; else { qSum += raw; qN++; if (qN >= 40){ const avg = qSum / qN; qSum = 0; qN = 0; if (avg > 20 && window.TW_auto !== false){ stepDown(); qSkip = 20; } } }
-  }
+  // judged on the middle frame of about half a second of motion, so one slow frame (a shader being built) does not count, and a slow machine is answered in a second, not ten
+  if (busy && !window.TW_fast && raw < 1500 && window.TW_auto !== false && now > qHold && !document.hidden){
+    qF.push(raw);
+    if (qF.length >= 30 || (qF.length >= 8 && qF.reduce((a, b) => a + b, 0) > 450)){
+      const mid = qF.slice().sort((a, b) => a - b)[qF.length >> 1]; qF = [];
+      if (mid > (fps30 ? 40 : 21)){ stepDown(); qHold = now + 700; }
+    }
+  } else if (!busy) qF = [];
   driftOnly = drift && !busy && !needFrame;
   if (busy || needFrame || drift){ needFrame = false; requestAnimationFrame(frame); }
   else running = false;
@@ -804,7 +943,7 @@ function detectTier(){
   const mobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 820);
   const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || (mobile ? 4 : 8), maxTex = renderer.capabilities.maxTextureSize;
   window.TW_gpu = gpu;
-  weakGpu = isWeak(gpu);
+  weakGpu = isWeak(gpu); softGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(gpu);
   if (lowGuess() || maxTex < 4096) return 0;
   if (mobile) return cores >= 6 && mem >= 4 ? 1 : 0;
   if (weakGpu || /Iris|Arc|Apple GPU|Adreno \(TM\) [3-5]/i.test(gpu) && cores <= 4) return 1;
@@ -824,21 +963,26 @@ function gpuName(){ // read once from a throwaway context, so the main one can b
 /* the learned setting: a machine that had to step down last time starts there, so it does not stutter again for the first minute */
 const PERF_KEY = 'tilewind.perf';
 function perfSaved(){ try { const o = JSON.parse(localStorage.getItem(PERF_KEY) || 'null'); return o && o.gpu === (window.TW_gpu || '') && o.w === Math.round(screen.width * (devicePixelRatio || 1)) ? o : null; } catch (e){ return null; } }
-function perfSave(){ try { localStorage.setItem(PERF_KEY, JSON.stringify({ gpu: window.TW_gpu || '', w: Math.round(screen.width * (devicePixelRatio || 1)), tier, px: pxCap })); } catch (e){} }
-function startPx(){ return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : 1; }
+function perfSave(){ try { localStorage.setItem(PERF_KEY, JSON.stringify({ gpu: window.TW_gpu || '', w: Math.round(screen.width * (devicePixelRatio || 1)), tier, px: pxCap, f30: fps30 })); } catch (e){} }
+const PXQ = +new URLSearchParams(location.search).get('px') || 0; // test only: ?q=0&px=1 holds a resolution
+function startPx(){ if (PXQ) return PXQ; return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : softGL ? .75 : 1; } // drawing in software (no graphics chip in use): three quarters resolution from the start
 /* when frames run slow: soft filtered shadows go first, then resolution a quarter step at a time down to one pixel per pixel,
-   then cast shadows and the glossy coats, then resolution again down to three quarters. Each step is a resize except the shadow ones. */
+   then the Low look, then an even 30 frames a second, then resolution again down to three quarters (a half when drawing in software). */
 function stepDown(){
-  const eff = Math.min(devicePixelRatio || 1, pxCap);
+  const eff = Math.min(devicePixelRatio || 1, pxCap), floorPx = softGL ? .5 : .75;
+  const px = v => { pxCap = v; window.TW_px = pxCap; resize(); };
   if (tier === 2){ tier = 1; applyTier(true); }
-  else if (eff > 1.01){ pxCap = Math.max(1, eff - .25); window.TW_px = pxCap; resize(); }
+  else if (eff > 1.01){ px(Math.max(1, eff - .25)); }
   else if (tier === 1){ tier = 0; pxCap = Math.min(pxCap, 1); applyTier(true); }
-  else if (eff > .76){ pxCap = Math.max(.75, eff - .125); window.TW_px = pxCap; resize(); }
+  else if (!fps30){ fps30 = true; window.TW_fps30 = true; }
+  else if (eff > floorPx + .01){ px(Math.max(floorPx, eff - .125)); }
   else return;
   perfSave();
 }
 /* three looks: High is soft filtered shadows, Medium is plain soft shadows, Low has contact shadows only,
    no clear coat or cloth sheen, and draws at one pixel per screen pixel or fewer. */
+let lastCast = null;
+const TEXS = () => { const out = new Set(); for (const sc of [scene, hscene]) sc.traverse(o => { if (o.material) for (const m of [].concat(o.userData.rich || o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap', 'emissiveMap']) if (m[k] && m[k].isCanvasTexture) out.add(m[k]); }); return out; };
 function applyTier(keepPx){
   const cast = tier > 0;
   if (!keepPx) pxCap = startPx();
@@ -849,14 +993,24 @@ function applyTier(keepPx){
     if (l.shadow.map){ l.shadow.map.dispose(); l.shadow.map = null; } if (l.shadow.mapPass){ l.shadow.mapPass.dispose(); l.shadow.mapPass = null; }
   }
   M.shadow.opacity = cast ? .5 : .78;
-  for (const sc of [scene, hscene]) sc.traverse(o => { if (o.material) [].concat(o.material).forEach(m => {
-    if (m.isMeshPhysicalMaterial){ const u = m.userData; if (u.cc == null){ u.cc = m.clearcoat; u.sh = m.sheen; } m.clearcoat = cast ? u.cc : 0; m.sheen = cast ? u.sh : 0; }
-    m.needsUpdate = true; }); });
+  if (cast) richMaps();
+  scene.environment = hscene.environment = cast ? envMap() : null;
+  for (const sc of [scene, hscene]) sc.traverse(dress);
+  for (const a of ambs) a.intensity = cast ? 0 : a.userData.lo;
+  if (cast !== !!lastCast){ lastCast = cast; for (const t of TEXS()) { const want = t === atlasTex || t === bumpTex ? aniso(true) : aniso(); if (t.anisotropy !== want){ t.anisotropy = want; t.needsUpdate = true; } } }
+  document.documentElement.classList.toggle('lite', !cast);
   shadowDirty = 2;
   window.TW_quality = tier; window.TW_px = pxCap;
   resize();
 }
-function setTier(t){ if (!ok) return; if (t === 'auto' || t == null){ tier = detectTier(); window.TW_auto = true; try { localStorage.removeItem(PERF_KEY); } catch (e){} } else { tier = +t; window.TW_auto = false; } applyTier(); }
+function setTier(t){ if (!ok) return; fps30 = false; window.TW_fps30 = false; qHold = performance.now() + 1500; if (t === 'auto' || t == null){ tier = detectTier(); window.TW_auto = true; try { localStorage.removeItem(PERF_KEY); } catch (e){} } else { tier = +t; window.TW_auto = false; } applyTier(); }
+/* the screen line above which the rack's board no longer covers the screen, edge to edge (or H when it does not reach both edges) */
+function ledgeTop(){
+  const y = rackLedge.position.y + .3, zb = rackLedge.position.z - 4.5 + .15, zf = rackLedge.position.z + 4.5;
+  const a = screenXY(hcam, -30, y, zb), b = screenXY(hcam, 30, y, zb), f = screenXY(hcam, 0, y, zf);
+  if (!(a.x <= 0 && b.x >= W && f.y >= H)) return H;
+  return Math.max(0, Math.min(H, Math.ceil(Math.max(a.y, b.y)) + 3));
+}
 const NOGL = /[?&]nogl=1/.test(location.search); // test only: run every motion but skip drawing, for many windows on one machine
 function draw(){
   if (NOGL){ scene.updateMatrixWorld(); hscene.updateMatrixWorld(); cam.updateMatrixWorld(); hcam.updateMatrixWorld(); return; }
@@ -864,8 +1018,14 @@ function draw(){
   renderer.clear(true, true, true);
   // shadows are drawn again only when something that casts one has moved; a camera move reuses them
   const sh = shadowDirty > 0; if (sh) shadowDirty--;
+  if (tier === 0) syncLite();
+  scene.updateMatrixWorld(); fillBatch(mainB, tiles);
+  // the board under your rack covers the bottom of the screen: the table is not drawn there only to be painted over
+  const cut = handH > 0 && rackLedge.visible ? ledgeTop() : H;
+  if (cut < H - 2){ renderer.setScissorTest(true); renderer.setScissor(0, H - cut, W, cut); }
   renderer.shadowMap.needsUpdate = sh; renderer.render(scene, cam);
-  if (handH > 0){ renderer.clearDepth(); renderer.shadowMap.needsUpdate = sh; renderer.render(hscene, hcam); }
+  renderer.setScissorTest(false);
+  if (handH > 0){ hscene.updateMatrixWorld(); fillBatch(handB, hand.values()); renderer.clearDepth(); renderer.shadowMap.needsUpdate = sh; renderer.render(hscene, hcam); }
 }
 
 /* ---------- moving tiles between the table and the rack ---------- */
@@ -1207,7 +1367,7 @@ function applyTheme(th, now){
   if (!now && !booting && theme && !reduced()){ dipCb = () => applyTheme(th, true); dipT = 1; wake(); return; }
   theme = th;
   M.felt.color.set(th.felt).multiplyScalar(.58); M.felt.sheenColor.set(th.sheen).multiplyScalar(.5); // v11: the cloth sits deeper under the lamp
-  M.walnut.map = th.wood === 'light' ? woodLight : woodDark; M.walnut.color.set(th.rail).multiply(RAIL_K); M.walnut.needsUpdate = true;
+  M.walnut.map = th.wood === 'light' ? lightWood() : woodDark; M.walnut.color.set(th.rail).multiply(RAIL_K); M.walnut.needsUpdate = true;
   M.jade.color.set(cos.back != null ? cos.back : th.back).multiplyScalar(.68);
   M.rack.map = cos.light ? M.rackMaps.light : M.rackMaps.dark; M.rack.color.set(cos.tint).multiply(RACK_K); M.rack.needsUpdate = true;
   lampCol.set(cos.lamp != null ? cos.lamp : th.lamp); spot.color.copy(lampCol); hspot.color.copy(lampCol).lerp(warmCol, warm * .55);
@@ -1350,8 +1510,9 @@ const IMG = [];
 let tileT = 0, tileMat = null;
 function renderTileImages(n = 42){
   if (tileT >= 42) return true;
+  if (tier === 0 && n < 42) n = 1; // in the background on a slow machine: one picture a step, so the title screen never misses a frame for long
   const iw = 150, ih = 210;
-  const sc = new T3.Scene(); sc.environment = scene.environment;
+  const sc = new T3.Scene(); sc.environment = envMap();
   const key = new T3.DirectionalLight(0xFFE8C8, 3.8); key.position.set(-3, 9, 5); key.castShadow = true;
   key.shadow.mapSize.set(512, 512); Object.assign(key.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 1, far: 20 }); key.shadow.radius = 6; key.shadow.bias = -.0005;
   sc.add(key, new T3.HemisphereLight(0xdfe3e6, 0x6a5c48, 1.1));
@@ -1361,16 +1522,33 @@ function renderTileImages(n = 42){
   if (!tileMat){ const tx = new T3.CanvasTexture(atlasBase); tx.colorSpace = T3.SRGBColorSpace; tileMat = M.face.clone(); tileMat.map = tx; }
   const m = makeTileMesh(0, false); m.face.material = tileMat; m.g.position.y = LIE; sc.add(m.g);
   // drawn at full exposure: the table may still be coming up out of the dark
-  const oldPR = renderer.getPixelRatio(), oldEx = renderer.toneMappingExposure; renderer.setPixelRatio(1); renderer.setSize(iw, ih, false); renderer.toneMappingExposure = 1;
-  renderer.setClearColor(0x000000, 0);
+  const oldPR = renderer.getPixelRatio(), oldEx = renderer.toneMappingExposure; renderer.toneMappingExposure = 1;
+  // drawn in the corner of the table's own canvas and copied out, so the canvas is never resized (that cost two new drawing buffers a step).
+  // The canvas is opaque (so the page can put it on screen without blending it over anything), so each picture is drawn twice,
+  // over black and over white: the difference gives back the soft shadow's transparency exactly
+  const corner = canvas.width >= iw && canvas.height >= ih;
+  if (!corner){ renderer.setPixelRatio(1); renderer.setSize(iw, ih, false); }
+  const pr = renderer.getPixelRatio(), vw = iw / pr, vh = ih / pr;
+  const out = document.createElement('canvas'); out.width = iw; out.height = ih; const g2 = out.getContext('2d', { willReadFrequently: true });
+  const shot = (bg, first) => {
+    renderer.setClearColor(bg, 1); renderer.setScissorTest(true); renderer.setScissor(0, 0, vw, vh); renderer.setViewport(0, 0, vw, vh); renderer.clear();
+    renderer.shadowMap.needsUpdate = first; renderer.render(sc, c); renderer.setScissorTest(false);
+    g2.drawImage(canvas, 0, canvas.height - ih, iw, ih, 0, 0, iw, ih); return g2.getImageData(0, 0, iw, ih);
+  };
   for (const end = Math.min(42, tileT + n); tileT < end; tileT++){
     m.face.geometry = faceGeos[tileT];
-    renderer.setViewport(0, 0, iw, ih); renderer.clear(); renderer.shadowMap.needsUpdate = true; renderer.render(sc, c);
-    IMG[tileT] = canvas.toDataURL('image/png');
+    const k = shot(0x000000, true), wh = shot(0xffffff, false), a = k.data, b = wh.data;
+    for (let i = 0; i < a.length; i += 4){
+      const al = 255 - Math.max(b[i] - a[i], b[i + 1] - a[i + 1], b[i + 2] - a[i + 2], 0);
+      if (al <= 0){ a[i] = a[i + 1] = a[i + 2] = a[i + 3] = 0; continue; }
+      const f = 255 / al; a[i] = Math.min(255, a[i] * f); a[i + 1] = Math.min(255, a[i + 1] * f); a[i + 2] = Math.min(255, a[i + 2] * f); a[i + 3] = al;
+    }
+    g2.putImageData(k, 0, 0);
+    IMG[tileT] = out.toDataURL('image/png');
   }
-  sc.remove(m.g); renderer.setPixelRatio(oldPR); renderer.toneMappingExposure = oldEx; renderer.setClearColor(0x000000, 1);
+  sc.remove(m.g); renderer.toneMappingExposure = oldEx; renderer.setClearColor(0x000000, 1);
   catcher.geometry.dispose(); key.shadow.map && key.shadow.map.dispose();
-  if (ok) resize();
+  if (!corner){ renderer.setPixelRatio(oldPR); if (ok) resize(); } else if (ok) invalidate();
   if (tileT >= 42){ tileMat.map.dispose(); tileMat.dispose(); tileMat = null; return true; }
   return false;
 }
@@ -1380,8 +1558,8 @@ async function init(host){
   try {
     canvas = document.createElement('canvas'); canvas.id = 'gl'; host.appendChild(canvas);
     const qs = new URLSearchParams(location.search).get('q'), qset = (typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto') ? +settings.quality : null;
-    const g0 = gpuName(), aa = new URLSearchParams(location.search).get('aa'), low = aa != null ? aa === '0' : qs != null ? +qs === 0 : qset != null ? qset === 0 : lowGuess(g0) || isWeak(g0) && (devicePixelRatio || 1) >= 1.25;
-    renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: true, powerPreference: 'high-performance' }); // a slow machine, or built-in graphics on a sharp screen, skips edge smoothing: it costs about a third of the frame and shows little
+    const g0 = gpuName(); softGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(g0); const aa = new URLSearchParams(location.search).get('aa'), low = aa != null ? aa === '0' : qs != null ? +qs === 0 : qset != null ? qset === 0 : lowGuess(g0) || isWeak(g0) && (devicePixelRatio || 1) >= 1.25;
+    renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: false, powerPreference: 'high-performance' }); // opaque: nothing under the table needs to show through, and the browser need not blend a full-screen layer each frame // a slow machine, or built-in graphics on a sharp screen, skips edge smoothing: it costs about a third of the frame and shows little
     window.TW_aa = !low;
   } catch (e){ return false; }
   renderer.outputColorSpace = T3.SRGBColorSpace; renderer.toneMapping = T3.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
@@ -1389,6 +1567,7 @@ async function init(host){
     W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(W, H, false);
   { const q = (typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto') ? +settings.quality : null, u = new URLSearchParams(location.search).get('q'); tier = u != null ? +u : q != null ? q : detectTier(); window.TW_auto = u == null && q == null; }
   const learned = window.TW_auto ? perfSaved() : null;
+  if (learned && learned.tier < tier) tier = learned.tier; // known before anything is made, so the textures and the faces are made at the size this machine will use
   performance.mark('tw-i0');
   await document.fonts.load("40px TWbrush", '東'); await document.fonts.load("40px TWserif", '1'); await document.fonts.load("600 40px TWdisplay", 'You 1'); await document.fonts.load("40px TWbody", 'a');
   const tick = async p => { if (window.TWprog) TWprog(p); await new Promise(r => setTimeout(r, 0)); };
@@ -1398,18 +1577,22 @@ async function init(host){
   bodyGeo = merge([
     roundedBox(TW, IVORY_H, TL, tier ? 4 : 2, .078).translate(0, TH / 2 - IVORY_H / 2, 0),
     roundedBox(TW, JADE_H + .01, TL, tier ? 4 : 2, .078).translate(0, -TH / 2 + JADE_H / 2 + .005, 0),
-    new T3.BoxGeometry(TW - .07, .035, TL - .07).toNonIndexed().translate(0, SEAM_Y, 0)
+    new T3.BoxGeometry(TW - .07, .035, TL - .07).translate(0, SEAM_Y, 0)
   ]);
   rimGeo = roundedBox(TW, TH, TL, 2, .085);
   for (let t = 0; t < 42; t++) faceGeos.push(faceGeo(t));
   shadowGeo = new T3.PlaneGeometry(TW * 1.78, TL * 1.6);
-  makeMaterials();
-  const pm = new T3.PMREMGenerator(renderer);
-  const env = pm.fromScene(roomEnv(), .04).texture; scene.environment = env; hscene.environment = env;
+  makeMaterials(); performance.mark('tw-mats');
   performance.mark('tw-env'); await tick(86);
   buildTable(); buildRoom(); buildRack(); buildTiles();
+  mainB = makeBatch(scene, false, true); handB = makeBatch(hscene, true, false);
+  // nearest first, so the depth test turns away most of the cloth, rug and floor hidden under them (they were drawn first, then painted over)
+  mainB.body.renderOrder = mainB.face.renderOrder = -3; felt.renderOrder = -2; rail.children.forEach(m => m.renderOrder = -1);
+  room.rug.renderOrder = 2; floor.renderOrder = 3;
+  scene.matrixWorldAutoUpdate = false; hscene.matrixWorldAutoUpdate = false; // draw() brings the matrices up to date once, before the batches read them
   performance.mark('tw-build'); await tick(94);
-  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = learned.px; applyTier(true); } else applyTier(); performance.mark('tw-tier');
+  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = learned.px; fps30 = !!learned.f30; window.TW_fps30 = fps30; applyTier(true); } else applyTier(); performance.mark('tw-tier');
+  qHold = performance.now() + 1500;
   window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game'){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
   window.addEventListener('resize', resize);
   canvas.addEventListener('pointerdown', onDown);
