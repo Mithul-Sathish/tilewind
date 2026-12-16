@@ -976,7 +976,7 @@ function sync(){
         const hid = S.groups.filter(g => g.hidden), stepW = pi % 2 ? 1.36 : 1.02, gap = .5;
         const total = hid.reduce((a, g) => a + g.ids.length * stepW, 0) + gap * Math.max(0, hid.length - 1);
         let u = -total / 2 + stepW / 2, n = 0;
-        hid.forEach((g, gi) => { const open = gi < S.revealN; for (const id of g.ids){ want.set(id, { where: 'main', zone: 'reveal', snd: open ? 'place' : null, wait: rm ? 0 : open ? (S.revealFast ? 0 : n * .045 + gi * .06) : n * .025, /* laid down left to right, then opened a set at a time */ pose: Object.assign(pose(pi, u, 12.45, LIE, open ? 0 : DOWN, 0, 1, id), { ry: pi * 90 * DEG }) }); u += stepW; n++; } u += gap; });
+        hid.forEach((g, gi) => { const open = gi < S.revealN || pi === 0; /* your own tiles come out of the rack face up: turning over in the air shows only their dark undersides */ for (const id of g.ids){ want.set(id, { where: 'main', zone: 'reveal', snd: open ? 'place' : null, wait: rm ? 0 : open ? (S.revealFast ? 0 : n * .045 + gi * .06) : n * .025, /* laid down left to right, then opened a set at a time */ pose: Object.assign(pose(pi, u, 12.45, LIE, open ? 0 : DOWN, 0, 1, id), { ry: pi * 90 * DEG }) }); u += stepW; n++; } u += gap; });
       } else if (pi === 0){
         // your rack, in the order you keep it; tiles not yet placed sit apart on the right
         let ord = rackOrder();
