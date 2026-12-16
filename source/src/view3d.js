@@ -310,7 +310,7 @@ function roomEnv(){
 }
 
 /* ---------- scenes ---------- */
-const seatLines = [], patches = []; let pointer = null, newRing = null, rackGlow = null, winTray = null, trayW = 0, trayD = [0, 0]; const PATCH_A = .1;
+const seatLines = [], patches = []; let hotMark = null, pointer = null, newRing = null, rackGlow = null, winTray = null, trayW = 0, trayD = [0, 0]; const PATCH_A = .1;
 /* a rounded rectangle, centred, for flat marks on the cloth */
 function rrect(w, h, r){ const s = new T3.Shape(), x = -w / 2, y = -h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h); s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s; }
 let spot, hspot, hemiMain, turnSpot, felt, floor, rail, rackGroup, rackBars = [], tipDot, rackLedge;
@@ -857,8 +857,19 @@ function boardFx(dt, now){
   }
   // the ledge before your rack, and the rack's wood, warm up on your turn
   if (rackGlow){ const a = warm * .85; rackGlow.visible = a > .01 && handH > 0; rackGlow.material.opacity = a; M.rack.emissive.setRGB(.34 * warm, .16 * warm, .04 * warm); }
-  // the wall a lesson asks you to tap breathes gently
-  if (M.rimHot && hotIds.size && mode === 'game' && S && S.mode === 'lesson'){ M.rimHot.opacity = reduced() ? .9 : .55 + .4 * (.5 + .5 * Math.sin(now / 260)); busy = true; }
+  // the wall a lesson asks you to tap: a gold frame on the cloth round it, breathing gently
+  { const on = hotIds.size && mode === 'game' && S && S.mode === 'lesson';
+    if (on){
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, any = false;
+      for (const id of hotIds){ const o = tiles[id]; if (!o || !o.g.visible || !o.tgt || o.tw) continue; any = true; const hx = TW * o.tgt.sc / 2, hz = TL * o.tgt.sc / 2; x0 = Math.min(x0, o.tgt.x - hx); x1 = Math.max(x1, o.tgt.x + hx); z0 = Math.min(z0, o.tgt.z - hz); z1 = Math.max(z1, o.tgt.z + hz); }
+      if (any){
+        const k = [x0, x1, z0, z1].map(v => v.toFixed(2)).join();
+        if (!hotMark){ hotMark = new T3.Mesh(new T3.BufferGeometry(), new T3.MeshBasicMaterial({ color: 0xF2CF74, transparent: true, opacity: .9, depthWrite: false })); hotMark.rotation.x = -Math.PI / 2; scene.add(hotMark); }
+        if (hotMark.userData.k !== k){ hotMark.userData.k = k; const w = x1 - x0 + .5, d = z1 - z0 + .5, sh = rrect(w + .56, d + .56, .34); sh.holes.push(rrect(w, d, .18)); hotMark.geometry.dispose(); hotMark.geometry = new T3.ShapeGeometry(sh, 4); hotMark.position.set((x0 + x1) / 2, .006, (z0 + z1) / 2); }
+        hotMark.visible = true; hotMark.material.opacity = reduced() ? 1 : .65 + .35 * (.5 + .5 * Math.sin(now / 260)); busy = true;
+      } else if (hotMark) hotMark.visible = false;
+    } else if (hotMark && hotMark.visible){ hotMark.visible = false; busy = true; }
+  }
   // the stage under a winning hand
   if (winTray){
     const on = mode === 'game' && S && S.turn === -1 && trayW > 0 ? (window.TW_fast ? 1 : swell) : 0; winTray.visible = on > .01; winTray.material.opacity = .68 * on;
@@ -1271,7 +1282,7 @@ function lessonFrame(want){
   const key = n + ':' + (mine ? 1 : 0), fresh = key !== lessonKey;
   const pts = fresh ? [] : (lessonPts || []).slice(), seen = new Set(pts.map(p => p.join())), add = (x, z, sc, y = .3) => { const hx = .62 * sc, hz = .8 * sc; for (const [dx, dz] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]){ const p = [+(x + dx).toFixed(1), +(y + .5 * sc).toFixed(1), +(z + dz).toFixed(1)], k = p.join(); if (!seen.has(k)){ seen.add(k); pts.push(p); } } };
   for (const w of want.values()) if (w.pose && (w.zone === 'lay' || w.zone === 'disc' || w.zone === 'meld' || w.zone === 'flower')) add(w.pose.x, w.pose.z, w.pose.sc, w.pose.y);
-  if (mine) for (const pi of [0, 1, 3]){ const sl = discardSlot(0, 1), [x, z] = seatXZ(pi, sl.u, sl.v); add(x, z, sl.s); }
+  if (mine) for (const pi of [0].concat(L && L.def && L.def.seats || [])){ const sl = discardSlot(0, 1), [x, z] = seatXZ(pi, sl.u, sl.v); add(x, z, sl.s); } // your throws, and those of a player the step will have throw
   const card = document.querySelector('#lesson'), cb = card && !card.hidden ? Math.max(0, card.getBoundingClientRect().bottom) : 0;
   const top = fresh ? (cb ? cb + 34 : 0) : cb + 34 > lessonTop + 24 ? cb + 34 : lessonTop; // a card that grows by a line or so does not move the camera
   if (!pts.length) return;
@@ -1553,8 +1564,7 @@ function sync(){
   if (dt != null) for (const p of S.players){ for (const d of p.discards) if (d.t === dt) seen.add(d.id); for (const m of p.melds) m.tiles.forEach((x, i) => { if (x.t === dt && !(m.concealed && m.type === 'kong' && (i === 0 || i === 3))) seen.add(x.id); }); }
   const wid = S.turn === -1 && winMark ? winMark.id : null; // the tile that won the hand keeps a gold edge while it is shown
   for (const o of tiles){
-    if (hotIds.size && !M.rimHot) M.rimHot = new T3.MeshBasicMaterial({ color: 0xF2CF74, side: T3.BackSide, transparent: true, opacity: .9 });
-    const mat = hotIds.has(o.id) && lesson ? M.rimHot : o.id === wid ? M.rim : o.id === ld ? (S.ui && S.ui.mode === 'claim' ? M.rim : M.rimSoft) : seen.has(o.id) ? M.rimDead : null;
+    const mat = o.id === wid ? M.rim : o.id === ld ? (S.ui && S.ui.mode === 'claim' ? M.rim : M.rimSoft) : seen.has(o.id) ? M.rimDead : null;
     o.rim.visible = !!mat && o.g.visible; if (mat) o.rim.material = mat;
   }
   lastDiscardId = ld; if (S.lastDiscard) lastDiscardFrom = S.lastDiscard.from;
