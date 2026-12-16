@@ -106,7 +106,12 @@ function restore(r){
     // a discard still lying in front of its thrower was not yet resolved: the loop replays from before that turn
   }
 }
-function startGame(mode = 'play'){ if (mode === 'play') clearResume(); newMatch({ mode }); runMatch(); }
+function startGame(mode = 'play'){
+  // before the first real game, one question: how much help the player wants (it can be changed in Settings)
+  if (mode === 'play' && !profile.kind && !autotest && typeof document !== 'undefined'){ token++; askKind().then(() => beginGame(mode)).catch(() => {}); return; }
+  beginGame(mode);
+}
+function beginGame(mode){ if (mode === 'play') clearResume(); newMatch({ mode }); runMatch(); }
 function playOrResume(){ const r = peekResume(); if (!r) return startGame('play'); restore(r); runMatch(r.next ? null : r.loop); }
 
 /* a table for someone new: the same opponents, but three times in ten they throw back what they drew without thinking */
@@ -701,8 +706,6 @@ async function finishHand(w){
     return 'next';
   }
   let r = await resultSlip(w, parts, x);
-  // asked once, on its own card, after the first real hand: how much help the player wants
-  if (!autotest && S.mode === 'play' && !profile.kind) await askKind();
   if (r === 'final') r = await finalStandings(x);
   return r;
 }

@@ -29,6 +29,7 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
     if (st.slip){ await p.waitForTimeout(4000); await p.screenshot({ path: `${OUT}/slip-${st.hand}.png` }); notes.push(`hand ${st.hand} ended at ${since()}s`);
       const nx = await p.$('.slip .prime') || await p.$('.slip [data-kind]'); if (!nx) break; const r = await nx.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(1500);
       if (st.hand >= +(process.env.HANDS || 1) - 1) break; continue; }
+    { const q = await p.$('.first .prime'); if (q){ const r = await q.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); notes.push('answered: ' + (await q.innerText()).split('\n')[0]); await p.waitForTimeout(1200); continue; } }
     if (st.mode === 'read'){ const c = await p.$('#callout [data-more]'); if (c){ const r = await c.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); prompts++; } await p.waitForTimeout(400); continue; }
     if (st.mode === 'chowpick'){ prompts++; await p.waitForTimeout(900); const c = await p.$('#actions .call.k-chow'); if (c){ const r = await c.boundingBox(); if (r) await tap(r.x + r.width / 2, r.y + r.height / 2); } await p.waitForTimeout(500); continue; }
     if (st.mode === 'claim'){ prompts++; const btns = await p.$$('#actions .call'); const pick = btns.length ? btns[0] : null; await p.waitForTimeout(1200); if (pick){ const r = await pick.boundingBox(); if (r) await tap(r.x + r.width / 2, r.y + r.height / 2); } await p.waitForTimeout(600); continue; }

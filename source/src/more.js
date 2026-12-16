@@ -36,9 +36,20 @@ async function introIdea(){
   await settled();
   if (profile.intro === 1) await tutSay('In a real game, any player can take a tile that someone throws away. When you can, buttons appear. Press <b>Pass</b> to skip.', 'rack');
   else if (profile.intro === 2) await tutSay('Every win is worth 10 points, and each bonus doubles it. Bonuses include three of the same Dragon, using just one suit, or a Hidden hand: winning without taking any thrown tiles.', 'rack');
-  else { if (settings.coach === 2){ settings.coach = 1; save(); } await tutSay('You know the basics now! The coach will give fewer tips. Press the light bulb any time for a hint.', 'rack'); }
+  else if (settings.coach === 2) await askFewerTips();
 }
 
+/* after three real hands with lots of tips, the player chooses whether the coach gets quieter. Nothing changes without asking. */
+function askFewerTips(){
+  return new Promise((res, rej) => {
+    const my = token;
+    const root = setOverlay(`<div class="first"><div class="paper" role="dialog" aria-label="Fewer tips?">
+      <h2>You know the basics now!</h2><p>Do you want fewer tips from now on? The light bulb button always gives a hint when you need one.</p>
+      <div class="fb"><button class="tbtn prime" data-c="1"><b>Fewer tips</b><small>The coach speaks up only when it matters</small></button><button class="tbtn" data-c="2"><b>Keep lots of tips</b><small>Nothing changes</small></button></div></div></div>`);
+    root.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { snd('pick'); settings.coach = +b.dataset.c; save(); closeOverlay(); if (my !== token) rej(ABORT); else res(); });
+    setTimeout(() => { const b = root.querySelector('.prime'); if (b) b.focus({ preventScroll: true }); }, 0);
+  });
+}
 /* ---------- seasons: one a month. A new one sets you back a single rank and keeps a seal of the old one ---------- */
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const seasonId = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
