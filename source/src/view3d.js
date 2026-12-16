@@ -1806,7 +1806,7 @@ function pushTo(pi, amt = 1){
   wake();
 }
 function nudge(id){ const h = hand.get(id); if (h && h.tgt){ h.fx = { kind: 'shake', t: 0, dur: reduced() ? .01 : .3 }; h.active = true; wake(); } } // a small no: side to side, once
-function handXY(id){ const h = hand.get(id); if (!h || !h.g.visible) return null; const q = h.tgt || h.pos; return screenXY(hcam, q.x, q.y + STAND, q.z); }
+function handXY(id){ const h = hand.get(id); if (!h || !h.g.visible) return null; const q = h.tgt || h.pos, y = q._b ? q._b.y : q.y; return screenXY(hcam, q.x, y + STAND, q.z); } // where the tile rests: a chosen tile's lift does not count as the rack moving
 function seatXY(pi, v = 7){ const [x, z] = seatXZ(pi, 0, v); return screenXY(cam, x, 0, z); }
 /* the match waits for a thrown tile to come to rest before anything else happens */
 const flying = id => { const o = tiles[id]; return !!(o && o.active && (o.g.visible || o.pendingMain) && (o.tw || o.wait > 0 || o.pendingMain)); };
