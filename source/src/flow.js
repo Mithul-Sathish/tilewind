@@ -53,12 +53,16 @@ function tutWall(){
 /* a new player's table on Easy: of a few honest shuffles, deal the one that gives you the best start.
    Every tile is still dealt from a real shuffle; the rules and the other seats are untouched. */
 function kinderWall(){
-  const tries = window.TW_kind != null ? window.TW_kind : 4, me = (4 - S.dealer) % 4;
-  let best = null, bestSh = 99;
+  // judged on your 13 starting tiles and on your next 6 draws, so the start is good and the first few turns help
+  const tries = window.TW_kind != null ? window.TW_kind : 8, me = (4 - S.dealer) % 4;
+  let best = null, bestSc = 1e9;
   for (let k = 0; k < tries; k++){
     const w = shuffle(allTiles()), c = new Array(34).fill(0);
     for (let r = 0; r < 13; r++){ const x = w[r * 4 + me]; if (x.t < 34) c[x.t]++; }
-    const sh = shanten(c, 0); if (sh < bestSh){ bestSh = sh; best = w; }
+    const sh0 = shanten(c, 0);
+    for (let d = 0; d < 6; d++){ const x = w[52 + me + 4 * d]; if (x && x.t < 34) c[x.t]++; }
+    const sc = sh0 + shanten(c, 0) * .8;
+    if (sc < bestSc){ bestSc = sc; best = w; }
   }
   return best || shuffle(allTiles());
 }
@@ -123,11 +127,11 @@ function gentleThrow(pi){
   const me = S.players[0]; if (me.hand.length % 3 !== 1) return null;
   const c = countsOf(me.hand); if (shanten(c, me.melds.length) !== 0) return null;
   const waits = waitsOf(c, me.melds.length), x = S.players[pi].hand.find(h => waits.includes(h.t));
-  return x && rnd() < (window.TW_feed != null ? window.TW_feed : .3) ? x.id : null;
+  return x && rnd() < (window.TW_feed != null ? window.TW_feed : .4) ? x.id : null;
 }
 function gentleClaim(pi, t, o){
   const dec = aiClaim(pi, t, o);
-  if (dec && dec.type !== 'ron' && gentleTable() && rnd() < (window.TW_shy != null ? window.TW_shy : .4)) return null;
+  if (dec && dec.type !== 'ron' && gentleTable() && rnd() < (window.TW_shy != null ? window.TW_shy : 0)) return null;
   return dec;
 }
 async function runMatch(loop){
