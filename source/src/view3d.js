@@ -1310,7 +1310,7 @@ function sync(){
   if (!booting) expoT = lesson ? .88 : 1; // the lesson's lamp a touch lower: the pale faces held up to it washed out
   if (lesson){ const lz = zNeed > 10.5 ? 13.4 : 0; if (lz !== lessonZ){ lessonZ = lz; fitCamera(false); } }
   if (!lesson && dealPhase !== 1 && dealPhase !== 'wash'){
-    const nx = Math.min(11.6, Math.max(7.2, xNeed)), nz = Math.max(11.4, Math.min(13.6, zNeed));
+    const nx = Math.min(12.1, Math.max(7.2, xNeed)), nz = Math.max(11.4, Math.min(13.6, zNeed));
     if (Math.abs(nx - playX) > .25 || Math.abs(nz - playZ) > .25 || (fresh && (nx !== playX || nz !== playZ))){ playX = nx; playZ = nz; if (narrow) fitCamera(false); }
   }
   // the lesson lays loose tiles straight onto the cloth; every other tile waits in the wall around the table
@@ -1798,10 +1798,10 @@ function warmUp(){ expo = .0; expoT = 1; expoK = 1.5; booting = false; if (ok){ 
 function pushTo(pi, amt = 1){
   swellT = 1; wake(); // every win: the lamp warms and the hand gets its stage, whether or not the camera moves
   if (reduced()) return;
-  // the winning hand lies in the middle of the cloth: lean in on it. The results then cover part of the screen: on a tall phone
-  // the slip covers the lower table, so the table slides up; on a wide screen it sits on the right, so the table slides left
+  // the winning hand lies in the middle of the cloth: lean in on it
   pushT = amt;
-  if (W < 720 && W < H){ slipX = 0; slipZ = 7.5; pushT = 1; pushZoom = 0; } else { pushZoom = .14; slipX = W > H * 1.1 ? 5.5 : 0; slipZ = 0; }
+  slipX = 0; slipZ = 0; // the results card is centred and covers the middle: the table stays on the hand, the card then tells it
+  if (W < 720 && W < H){ pushT = 1; pushZoom = 0; } else pushZoom = .14;
   pushX = slipX; pushZ = 2.4 + slipZ;
   wake();
 }
