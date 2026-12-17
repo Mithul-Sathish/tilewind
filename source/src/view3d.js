@@ -742,7 +742,7 @@ function setTarget(o, p, opts = {}){
   let lift = opts.lift != null ? opts.lift : path === 'lift' ? Math.min(1, .3 + d * .045) : 0;
   if (flips && path !== 'under' && path !== 'sink') lift = Math.max(lift, .55); // room to turn without cutting the cloth
   let dur = opts.dur || (path === 'line' ? Math.min(.3, .16 + d * .025) : path === 'lift' ? Math.min(.38, .25 + d * .012) : path === 'sink' ? .22 : 0);
-  const tw = { path, t: 0, ease: opts.ease || (path === 'sink' ? 'in' : 'io'), p0: o.pos.clone(), q0: quatOf(o.rot.x, o.rot.y, o.rot.z, new T3.Quaternion()), s0: o.sc, lift: rm ? Math.min(lift, .6) : lift, rEnd: opts.rEnd || .8 };
+  const tw = { path, t: 0, ease: opts.ease || (path === 'sink' ? 'in' : 'io'), p0: o.pos.clone(), q0: quatOf(o.rot.x, o.rot.y, o.rot.z, new T3.Quaternion()), s0: o.sc, lift: rm && path !== 'arch' ? Math.min(lift, .6) : lift, rEnd: opts.rEnd || .8 };
   tw.hz = opts.humpZ || 0;
   if (path === 'under' || path === 'swap'){
     // under: down into the cloth here, up there. swap: shrinks away here, grows in there (a hand laid open)
@@ -798,7 +798,14 @@ function step(o, dt){
   const tw = o.tw;
   if (tw && t){
     tw.t += dt; const u = Math.min(1, tw.t / tw.dur);
-    if (tw.path === 'swap'){
+    if (tw.path === 'arch'){
+      // up out of the row, across above it, down into place: a tile that passes others never goes through them
+      const D = tw.dur, a = Math.min(1, tw.t / (D * .3)), m = EASE.io(Math.min(1, Math.max(0, (tw.t - D * .3) / (D * .4)))), d = Math.min(1, Math.max(0, (tw.t - D * .7) / (D * .3)));
+      const up = EASE.io(a) * (1 - EASE.io(d)), p0 = tw.p0;
+      o.pos.set(p0.x + (t.x - p0.x) * m, p0.y + (t.y - p0.y) * m + tw.lift * up, p0.z + (t.z - p0.z) * m);
+      tq.copy(tw.q0).slerp(quatOf(t.rx, t.ry, t.rz, tq2), m); tmpE.setFromQuaternion(tq, 'YXZ'); o.rot.set(tmpE.x, tmpE.y, tmpE.z);
+      o.sc = tw.s0 + (t.sc - tw.s0) * m;
+    } else if (tw.path === 'swap'){
       const ts = tw.ts, rise0 = ts + tw.th;
       if (tw.t < ts){ o.sc = tw.s0 * (1 - EASE.in(tw.t / ts)); }
       else if (tw.t < rise0){ o.sc = .001; o.pos.set(t.x, t.y, t.z); o.rot.set(t.rx, t.ry, t.rz); }
@@ -1399,7 +1406,7 @@ function sync(){
       } else if (pi === 0){
         // your rack, in the order you keep it; tiles not yet placed sit apart on the right
         let ord = rackOrder();
-        if (dealing && dealOrder) ord = { ids: dealOrder.filter(id => p.hand.some(x => x.id === id)), loose: 0 };
+        // the deal brings each tile straight up into its place in your sorted rack, so no sort has to run after it
         const sets = p.melds.filter(m => m.tiles.length);
         rackSetW = sets.length ? RS_GAP + sets.reduce((a, m) => a + m.tiles.length * RS_STEP, 0) + RS_SEP * (sets.length - 1) : 0;
         const slots = handSlots(ord.ids.length, ord.loose);
@@ -1491,7 +1498,7 @@ function sync(){
   }
   if (lesson) lessonFrame(want);
   // apply
-  const rackMoves = []; let arrivals = 0, leaving = 0;
+  const rackMoves = [], rackAll = []; let arrivals = 0, leaving = 0;
   for (const o of tiles){
     let w = want.get(o.id);
     const h = hand.get(o.id);
@@ -1556,7 +1563,7 @@ function sync(){
       } else if (o.pendingHand){ o.pendingHand = w.pose; }
       else {
         if (!hh.g.visible){ hh.g.visible = true; hh.tgt = Object.assign({}, w.pose); snap(hh); }
-        const was = hh.tgt;
+        const was = hh.tgt; rackAll.push({ hh, pose: w.pose });
         if (!(drag && drag.moved && drag.id === o.id) && (!was || moved(was, w.pose, true))){
           const prevI = lastRackIdx.get(o.id);
           rackMoves.push({ hh, pose: Object.assign({}, w.pose), i: w.i, prevI, wait: w.wait });
@@ -1566,13 +1573,28 @@ function sync(){
       o.where = 'hand'; o.zone = 'rack';
     }
   }
-  // the rack slides sideways into its new order. A tile that moves past others never slides through them: it passes in front
-  // of the row, a little raised; a tile moving to the next place just slides
+  // the rack moves into its new order without a tile ever passing through another. The largest set of tiles that keep their
+  // order (preferring those that stay put) slides along the row like cards closing up; every other tile lifts out of the row,
+  // crosses above it and comes down into its gap, in as few height lanes as keep the lifted ones from crossing each other
   if (rackMoves.length){
-    const sorting = dealPhase === 4;
+    const movers = new Set(rackMoves.map(r => r.hh)), rowOf = z => Math.round(z / 1.3);
+    const all = rackAll.map(r => ({ hh: r.hh, x0: r.hh.pos.x, x1: r.pose.x, r0: rowOf(r.hh.pos.z), r1: rowOf(r.pose.z), still: !movers.has(r.hh) }));
+    const lane = new Map(); let lanes = 0;
+    for (const row of new Set(all.map(e => e.r1))){
+      const seq = all.filter(e => e.r1 === row && e.r0 === row).sort((a, b) => a.x0 - b.x0), n = seq.length, best = new Array(n), prev = new Array(n).fill(-1);
+      for (let i = 0; i < n; i++){ best[i] = seq[i].still ? 3 : 1; for (let j = 0; j < i; j++) if (seq[j].x1 < seq[i].x1 - .01 && best[j] + (seq[i].still ? 3 : 1) > best[i]){ best[i] = best[j] + (seq[i].still ? 3 : 1); prev[i] = j; } }
+      let k = -1; for (let i = 0; i < n; i++) if (k < 0 || best[i] > best[k]) k = i;
+      for (; k >= 0; k = prev[k]) lane.set(seq[k].hh, 0);
+    }
+    const ends = []; // each lifted lane: the end x of its last tile, in order of where tiles start
+    for (const e of all.filter(e => !lane.has(e.hh)).sort((a, b) => a.x0 - b.x0)){
+      let L = ends.findIndex(x => x < e.x1 - .01); if (L < 0){ L = ends.length; ends.push(0); } ends[L] = e.x1; lane.set(e.hh, L + 1); lanes = Math.max(lanes, L + 1);
+    }
+    const D = lanes ? (rm ? .32 : .5) : 0, base = leaving && !rm ? .14 : 0;
     for (const r of rackMoves){
-      const dx = r.pose.x - r.hh.pos.x, far = Math.abs(dx) > HSTEP * 1.4 || Math.abs(r.pose.z - r.hh.pos.z) > .3, lane = far && !rm;
-      setTarget(r.hh, r.pose, { keepPos: true, path: lane ? 'lift' : 'line', lift: lane ? .25 : 0, humpZ: lane ? 1.2 : 0, ease: 'io', dur: lane ? .38 : sorting ? .3 : .2, rEnd: 1, wait: r.wait > 0 ? r.wait : leaving && !rm ? .14 : 0 }); // the rack closes up just after a tile has left it
+      const L = lane.get(r.hh) || 0, wait = r.wait > 0 ? r.wait : base;
+      if (L) setTarget(r.hh, r.pose, { keepPos: true, path: 'arch', lift: 1.5 + .95 * Math.min(3, L - 1), dur: D, wait });
+      else setTarget(r.hh, r.pose, { keepPos: true, path: 'line', ease: 'io', dur: lanes ? D * .44 : dealPhase === 4 ? .3 : .22, rEnd: 1, wait: wait + (lanes ? D * .28 : 0) });
     }
   }
   // highlights: last discard on the table; selection, hover and hint on the rack
