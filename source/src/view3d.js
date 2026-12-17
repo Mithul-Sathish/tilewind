@@ -1056,7 +1056,9 @@ function frame(now){
   // a machine that cannot hold 60 draws an even 30 instead of a ragged 40: every other screen refresh
   if (fps30 && now - lastDraw < 24 && !window.TW_fast){ requestAnimationFrame(frame); return; }
   lastDraw = now;
-  const raw = now - lastT, dt = Math.min(.05, raw / 1000); lastT = now;
+  // time runs by the clock: a slow frame moves everything further, nothing goes into slow motion. Eases take the whole step;
+  // the springs (camera, look, push, settle) take it in pieces of a thirtieth of a second, so they stay steady
+  const raw = now - lastT, dt = Math.min(.5, raw / 1000), nsp = Math.max(1, Math.ceil(dt / .034)), ds = dt / nsp; lastT = now;
   let busy = false;
   const slow = now < slowUntil ? .32 : now < hurryUntil ? 2.6 : 1;
   // the lamp: warms up at the start, dips while a table is changed
@@ -1079,20 +1081,20 @@ function frame(now){
   }
   if (!(drag && drag.moved) && (Math.abs(cv.R - ct.R) > .01 || Math.abs(cv.tilt - ct.tilt) > .0005 || Math.abs(cv.tz - ct.tz) > .003 || Math.abs(cv.tx - ct.tx) > .003 || Math.abs(cvV.R) > .01)){
     const w = reduced() ? 14 : 6.2;
-    for (const k of ['R', 'tilt', 'tx', 'tz']){ const a = w * w * (ct[k] - cv[k]) - 2 * w * cvV[k]; cvV[k] += a * dt; cv[k] += cvV[k] * dt; }
+    for (let i = 0; i < nsp; i++) for (const k of ['R', 'tilt', 'tx', 'tz']){ const a = w * w * (ct[k] - cv[k]) - 2 * w * cvV[k]; cvV[k] += a * ds; cv[k] += cvV[k] * ds; }
     busy = true;
   } else if (!(drag && drag.moved)){ Object.assign(cv, ct); cvV.R = cvV.tilt = cvV.tx = cvV.tz = 0; }
-  { let mv = false; const w = reduced() ? 16 : 7.5; for (const k in look){ const d = lookT[k] - look[k]; if (Math.abs(d) > .0004 || Math.abs(lookV[k]) > .0004){ if (orbit && (k === 'yaw' || k === 'tilt')){ look[k] = lookT[k]; lookV[k] = 0; } else { const a = w * w * d - 2 * w * lookV[k]; lookV[k] += a * dt; look[k] += lookV[k] * dt; } mv = true; } else { look[k] = lookT[k]; lookV[k] = 0; } } if (mv){ busy = true; labelsDirty = true; } }
+  { let mv = false; const w = reduced() ? 16 : 7.5; for (const k in look){ const d = lookT[k] - look[k]; if (Math.abs(d) > .0004 || Math.abs(lookV[k]) > .0004){ if (orbit && (k === 'yaw' || k === 'tilt')){ look[k] = lookT[k]; lookV[k] = 0; } else { for (let i = 0; i < nsp; i++){ const a = w * w * (lookT[k] - look[k]) - 2 * w * lookV[k]; lookV[k] += a * ds; look[k] += lookV[k] * ds; } } mv = true; } else { look[k] = lookT[k]; lookV[k] = 0; } } if (mv){ busy = true; labelsDirty = true; } }
   if (Math.abs(par.x - par.tx) > .002 || Math.abs(par.z - par.tz) > .002){ const k = Math.min(1, dt * 4); par.x += (par.tx - par.x) * k; par.z += (par.tz - par.z) * k; busy = true; }
   for (let s = 0; s < sub; s++){
     for (const o of tiles){ if (o.pendingHand && readyToXfer(o, now)) doXfer(o); if (o.active) shadowDirty = 2; if (step(o, h)) busy = true; }
     for (const o of hand.values()){ if (o.active) shadowDirty = 2; if (step(o, h)) busy = true; }
-    // camera push (held still while a tile is being dragged)
-    if (!(drag && drag.moved) && (Math.abs(push - pushT) > .0004 || Math.abs(pushV) > .0004)){ const a = 9 * (pushT - push) - 6 * pushV; pushV += a * h; push += pushV * h; busy = true; }
   }
+  // camera push (held still while a tile is being dragged)
+  if (!(drag && drag.moved) && (Math.abs(push - pushT) > .0004 || Math.abs(pushV) > .0004)){ for (let i = 0; i < nsp; i++){ const a = 9 * (pushT - push) - 6 * pushV; pushV += a * ds; push += pushV * ds; } busy = true; }
   for (const o of tiles) if (o.pendingHand) busy = true;
   if (fixtures(dt)){ busy = true; shadowDirty = 2; }
-  if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ settleV += (-140 * settle - 23.7 * settleV) * dt; settle += settleV * dt; busy = true; } else { settle = 0; settleV = 0; }
+  if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ for (let i = 0; i < nsp; i++){ settleV += (-140 * settle - 23.7 * settleV) * ds; settle += settleV * ds; } busy = true; } else { settle = 0; settleV = 0; }
   if (flick > .004){ flick *= Math.exp(-dt * 4.5); spot.intensity = KEY_T * (1 + flick * .22 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, Math.min(1, flick * .8)); busy = true; } else if (flick){ flick = 0; spot.intensity = KEY_T * (1 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, swell * .45); }
   if (boardFx(dt, now)) busy = true;
   const drift = mode === 'home' && !reduced() && !window.TW_fast && !document.hidden;
@@ -1282,6 +1284,7 @@ function doXfer(o){
   o.g.visible = false; o.shadow.visible = false; o.active = false; o.tw = null;
   h.g.visible = true; h.tgt = Object.assign({}, pz, { y: pz.y - RACK_DROP }); snap(h); h.tgt = null;
   setTarget(h, pz, { keepPos: true, path: 'line', ease: 'out', dur: .26, snd: dealPhase === 2 ? 'deal' : 'place' });
+  if (S && S.selected === o.id) updateHandFx(); // chosen while it was still on its way: it arrives raised
 }
 const readyToXfer = (o, now) => o.pendingHand && o.wait <= 0 && (!o.tw || now > o.exitBy);
 
@@ -1658,9 +1661,18 @@ function pick(ev){
   const ray = new T3.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, hcam);
   const objs = [...hand.values()].filter(h => h.g.visible && !h.set).map(h => h.body);
   const hit = ray.intersectObjects(objs, false)[0];
-  if (!hit) return null;
-  for (const h of hand.values()) if (h.body === hit.object) return h.id;
-  return null;
+  if (hit) for (const h of hand.values()) if (h.body === hit.object) return h.id;
+  // a tile still on its way into the rack (just drawn, or sliding to a new place) answers a tap on the place it is going to
+  const cand = [];
+  for (const o of tiles) if (o.pendingHand) cand.push([o.id, o.pendingHand]);
+  for (const h of hand.values()) if (h.g.visible && !h.set && h.tgt && (h.tw || h.wait > 0)) cand.push([h.id, h.tgt._b ? Object.assign({}, h.tgt, h.tgt._b) : h.tgt]);
+  let best = null, bd = 1e9;
+  for (const [id, q] of cand){
+    const c = screenXY(hcam, q.x, q.y, q.z), e = screenXY(hcam, q.x + TW / 2, q.y, q.z), t = screenXY(hcam, q.x, q.y + STAND, q.z);
+    const hw = Math.abs(e.x - c.x) * 1.05, hh = Math.abs(t.y - c.y) * 1.15, d = Math.abs(ev.clientX - c.x);
+    if (d < hw && Math.abs(ev.clientY - c.y) < hh && d < bd){ bd = d; best = id; }
+  }
+  return best;
 }
 
 /* ---------- home: a still life on the table. Coming back from a hand, every tile travels home ---------- */
