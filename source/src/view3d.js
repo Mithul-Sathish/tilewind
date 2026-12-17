@@ -64,7 +64,7 @@ function canvasTex(w, h, draw, srgb = true){
   t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = aniso(); return t;
 }
 /* sharp textures at a slant cost many reads a pixel: the Low look keeps them for the tile faces only */
-const aniso = (face) => tier === 0 ? (face ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : 1) : renderer.capabilities.getMaxAnisotropy();
+const aniso = (face) => tier === 0 && !face ? 1 : renderer.capabilities.getMaxAnisotropy(); // the tile faces always get the sharpest filtering: they are small on screen, so it costs little, and their strokes are thin
 /* a sine from a table, for the textures made while the game loads (Math.sin a million times was most of the load) */
 const SINT = new Float32Array(4096); for (let i = 0; i < 4096; i++) SINT[i] = Math.sin(i / 4096 * Math.PI * 2);
 const fsin = a => SINT[(a * 651.8986469 | 0) & 4095];
@@ -286,8 +286,11 @@ function liteOf(m){
   // the soft light the room's reflections gave each surface comes back as plain ambient light, in the same measure as each surface took it
   const amb = { value: m.userData.ambK != null ? m.userData.ambK : m.envMapIntensity != null ? m.envMapIntensity : 1 };
   const prev = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, key = (prev ? m.customProgramCacheKey() : '') + 'L';
+  const face = m.map && m.map === atlasTex;
+  if (face){ l.bumpMap = null; } // on the Low look the carving only drew dark outlines round thin strokes: the ink stays solid without it
   l.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
+    if (face) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n\tdiffuseColor *= texture2D( map, vMapUv, -.6 );\n#endif'); // a sharper level of the faces: a small far tile keeps its ink instead of fading to ivory
     sh.uniforms.uAmbK = amb;
     sh.fragmentShader = 'uniform float uAmbK;\n' + sh.fragmentShader.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );', 'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor ) * uAmbK;');
   };
@@ -598,12 +601,12 @@ function makeTileMesh(t, own, batched){
   const fmat = own ? M.face.clone() : M.face;
   const face = new T3.Mesh(faceGeos[t], fmat); face.receiveShadow = true;
   const rim = new T3.Mesh(rimGeo, M.rim); rim.visible = false; rim.scale.set(1.055, 1.07, 1.045);
-  g.add(rim, body, face);
   g.rotation.order = 'YXZ';
-  if (batched){ // drawn by the batch below: these stay for picking and for the motion code, never drawn themselves
-    body.visible = face.visible = false;
+  if (batched){ // drawn by the batch below. The body and face are kept off the group, so the frame does not work out
+    // their place every time: picking copies the group's place into the body just before it asks what was touched
+    body.visible = face.visible = false; g.add(rim);
     for (const m of [rim, body, face]){ m.updateMatrix(); m.matrixAutoUpdate = false; }
-  }
+  } else g.add(rim, body, face);
   return { g, body, face, rim, mats, fmat };
 }
 /* ---------- every tile in one draw: the bodies, the faces and the contact shadows each go to the GPU as a single
@@ -1126,10 +1129,11 @@ function frame(now){
   if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ for (let i = 0; i < nsp; i++){ settleV += (-140 * settle - 23.7 * settleV) * ds; settle += settleV * ds; } busy = true; } else { settle = 0; settleV = 0; }
   if (flick > .004){ flick *= Math.exp(-dt * 4.5); spot.intensity = KEY_T * (1 + flick * .22 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, Math.min(1, flick * .8)); busy = true; } else if (flick){ flick = 0; spot.intensity = KEY_T * (1 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, swell * .45); }
   if (boardFx(dt, now)) busy = true;
-  const drift = mode === 'home' && !reduced() && !window.TW_fast && !document.hidden;
+  const drift = mode === 'home' && tier > 0 && !reduced() && !window.TW_fast && !document.hidden; // the Low look keeps the title still: drawn once, sharp, and then nothing to draw
   { const tgt = drift ? Math.sin(now / 11000) * (W < H ? .12 : .3) : 0, d = tgt - homeYaw; if (Math.abs(d) > .0004){ homeYaw += d * Math.min(1, dt * (drift ? 3 : 2.4)); if (!drift) busy = true; } else homeYaw = tgt; }
   updateCam(); cam.position.y += settle; cam.updateMatrixWorld();
   const c0 = prof.on ? performance.now() : 0;
+  rawAvg = rawAvg * .8 + Math.min(raw, 250) * .2; // how long frames have been taking lately (the smaller table is only for when they are slow)
   draw(busy || drift);
   if (prof.on){ if (prof.sync){ const g = renderer.getContext(), px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } prof.frames.push({ l: prof.label, raw, cost: performance.now() - c0, js: c0 - now }); }
   window.TW_busy = busy;
@@ -1185,8 +1189,8 @@ const PXQ = +new URLSearchParams(location.search).get('px') || 0; // test only: 
 function lowPx(){ const css = Math.max(1, innerWidth * innerHeight); return Math.min(devicePixelRatio || 1, Math.max(1, Math.min(1.5, Math.floor(Math.sqrt(9e5 / css) * 8) / 8))); }
 function startPx(){ if (PXQ) return PXQ; return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : softGL ? 1 : lowPx(); } // drawing in software (no graphics chip in use): three quarters resolution from the start
 /* when frames run slow: soft filtered shadows go first, then resolution a quarter step at a time down to one pixel per pixel,
-   then the Low look, then an even 30 frames a second, then the table drawn smaller while it moves (three quarters), then the
-   room round the table, then the moving table at half, and last a sharp phone's extra resolution. The canvas never drops below
+   then the Low look, then an even 30 frames a second, then the room round the table, then the table drawn at three quarters
+   during long moves, and last a sharp phone's extra resolution. The canvas never drops below
    one pixel per pixel: tiles at rest, and your rack always, stay sharp. */
 function stepDown(){
   const eff = Math.min(devicePixelRatio || 1, pxCap);
@@ -1195,9 +1199,8 @@ function stepDown(){
   else if (tier === 1 && eff > 1.01){ px(Math.max(1, eff - .25)); }
   else if (tier === 1){ tier = 0; pxCap = Math.min(pxCap, lowPx()); applyTier(true); }
   else if (!fps30){ fps30 = true; window.TW_fps30 = true; }
-  else if (tableScale > .76){ setTableScale(.75); }
   else if (roomOn){ setRoom(false); }
-  else if (tableScale > .51){ setTableScale(.5); }
+  else if (tableScale > .76){ setTableScale(.75); }
   else if (eff > 1.01){ px(Math.max(1, eff - .25)); } // a sharp phone screen gives up its extra sharpness last
   else return;
   perfSave();
@@ -1246,7 +1249,12 @@ function draw(moving){
   // the board under your rack covers the bottom of the screen: the table is not drawn there only to be painted over
   const cut = handH > 0 && rackLedge.visible ? ledgeTop() : H;
   renderer.shadowMap.needsUpdate = sh;
-  if (moving && tableScale < 1) drawTableSmall(tableScale, cut);
+  // the smaller table only for a sustained move (not a single throw), held for the whole of it, and never again within a
+  // second of coming back to sharp: so it does not blink between soft and sharp
+  const t = performance.now();
+  if (!moving){ if (smallOn){ smallOn = false; smallOff = t; } moveFrom = 0; }
+  else { if (!moveFrom) moveFrom = t; if (!smallOn && tableScale < 1 && rawAvg > 45 && t - moveFrom > 400 && t - smallOff > 1000){ smallOn = true; smallFlips++; } }
+  if (smallOn) drawTableSmall(tableScale, cut);
   else {
     if (cut < H - 2){ renderer.setScissorTest(true); renderer.setScissor(0, H - cut, W, cut); }
     renderer.render(scene, cam);
@@ -1257,7 +1265,7 @@ function draw(moving){
 /* a slow machine draws the table at a lower resolution only while something moves, then stretches it to the screen.
    The frame where everything comes to rest is drawn in full, and the rack is always drawn in full, so every tile you
    read or count is sharp. The canvas itself never drops below one pixel per screen pixel. */
-let lowTex = null, lowScene = null, lowCam = null, lowMat = null;
+let lowTex = null, lowScene = null, lowCam = null, lowMat = null, smallOn = false, smallOff = 0, moveFrom = 0, smallFlips = 0, rawAvg = 0;
 function drawTableSmall(sc, cut){
   const pr = renderer.getPixelRatio(), bw = Math.max(1, Math.floor(W * pr * sc)), bh = Math.max(1, Math.floor(H * pr * sc));
   if (!lowTex || lowTex.image.width !== bw || lowTex.image.height !== bh){
@@ -1696,7 +1704,7 @@ function pick(ev){
   if (!handH || mode !== 'game') return null;
   const r = canvas.getBoundingClientRect(), nx = (ev.clientX - r.left) / r.width * 2 - 1, ny = -((ev.clientY - r.top) / r.height * 2 - 1);
   const ray = new T3.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, hcam);
-  const objs = [...hand.values()].filter(h => h.g.visible && !h.set).map(h => h.body);
+  const objs = [...hand.values()].filter(h => h.g.visible && !h.set).map(h => (h.body.matrixWorld.copy(h.g.matrixWorld), h.body));
   const hit = ray.intersectObjects(objs, false)[0];
   if (hit) for (const h of hand.values()) if (h.body === hit.object) return h.id;
   // a tile still on its way into the rack (just drawn, or sliding to a new place) answers a tap on the place it is going to
@@ -1884,7 +1892,7 @@ function pickMain(ev){
   if (mode !== 'game' || !S) return null;
   const r = canvas.getBoundingClientRect(), nx = (ev.clientX - r.left) / r.width * 2 - 1, ny = -((ev.clientY - r.top) / r.height * 2 - 1);
   const ray = new T3.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, cam);
-  const objs = tiles.filter(o => o.g.visible).map(o => o.body).concat(plaques.map(P => P.base), [marker.top]);
+  const objs = tiles.filter(o => o.g.visible).map(o => (o.body.matrixWorld.copy(o.g.matrixWorld), o.body)).concat(plaques.map(P => P.base), [marker.top]);
   const hit = ray.intersectObjects(objs, false)[0]; if (!hit) return null;
   if (hit.object === marker.top) return { kind: 'marker' };
   const pl = plaques.findIndex(P => P.base === hit.object); if (pl >= 0) return { kind: 'plaque', pi: pl };
@@ -1896,12 +1904,19 @@ function screenXY(camera, x, y, z){ tmpV.set(x, y, z).project(camera); return { 
 const IMG = [];
 /* the flat tile pictures used in menus and the result slip. Drawn a few at a time in the background, so the
    title screen never stalls; n = 42 finishes them at once (a game is starting) */
-let tileT = 0, tileMat = null;
+let encoded = 0, tileRush = 0, tileT = 0, tileMat = null;
 function renderTileImages(n = 42){
-  if (tileT >= 42) return true;
+  if (tileT >= 42) return false; // the pictures' CSS is put in by the last encode (see done below), not by the caller
+  // 'all of them, now' (a game is starting) used to draw every remaining picture in one go: seconds on a slow machine,
+  // right as the deal began. Now none is drawn in that moment: they follow a few at a time while the deal plays
+  if (n >= 42){ n = 0; if (!tileRush) tileRush = setInterval(() => { renderTileImages(4); if (tileT >= 42){ clearInterval(tileRush); } }, 50); }
+  if (n <= 0) return false;
   if (tier === 0 && n < 42) n = 2; // in the background on a slow machine: two pictures a step (one read back), so the title screen never misses a frame for long
   const iw = 150, ih = 210;
-  const sc = new T3.Scene(); sc.environment = envMap();
+  // the Low look draws the pictures with its own plain materials: no reflections of a room to work out first (that, and
+  // building the rich shaders, was most of a long stall the first time a picture was drawn)
+  const lo = tier === 0, sc = new T3.Scene(); sc.environment = lo ? null : envMap();
+  if (lo) sc.add(new T3.AmbientLight(0xfff0dc, 1));
   const key = new T3.DirectionalLight(0xFFE8C8, 3.8); key.position.set(-3, 9, 5); key.castShadow = true;
   key.shadow.mapSize.set(512, 512); Object.assign(key.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 1, far: 20 }); key.shadow.radius = 6; key.shadow.bias = -.0005;
   sc.add(key, new T3.HemisphereLight(0xdfe3e6, 0x6a5c48, 1.1));
@@ -1909,7 +1924,7 @@ function renderTileImages(n = 42){
   const c = new T3.PerspectiveCamera(14.5, iw / ih, .5, 50); c.position.set(0, 7.4, 3.1); c.lookAt(0, .3, .02);
   // the pictures never carry the helper numbers, so they use their own copy of the faces without them
   if (!tileMat){ const tx = new T3.CanvasTexture(atlasBase); tx.colorSpace = T3.SRGBColorSpace; tileMat = M.face.clone(); tileMat.map = tx; }
-  const m = makeTileMesh(0, false); m.face.material = tileMat; m.g.position.y = LIE; sc.add(m.g);
+  const m = makeTileMesh(0, false); m.face.material = lo ? liteOf(tileMat) : tileMat; if (lo) m.body.material = BODY_MATS().map(liteOf); m.g.position.y = LIE; sc.add(m.g);
   // drawn at full exposure: the table may still be coming up out of the dark
   const oldPR = renderer.getPixelRatio(), oldEx = renderer.toneMappingExposure; renderer.toneMappingExposure = 1;
   // drawn in the corner of the table's own canvas and copied out, so the canvas is never resized (that cost two new drawing buffers a step).
@@ -1943,13 +1958,18 @@ function renderTileImages(n = 42){
         const f = 255 / al; d[o] = Math.min(255, all[ka] * f); d[o + 1] = Math.min(255, all[ka + 1] * f); d[o + 2] = Math.min(255, all[ka + 2] * f); d[o + 3] = al;
       }
       g2.putImageData(img, 0, 0);
-      IMG[tileT] = out.toDataURL('image/png');
+      // the picture is encoded to PNG by the browser off the main thread (42 encodes in one go were most of a freeze when a game started early)
+      const t = tileT;
+      const done = () => { if (++encoded === 42 && typeof injectTileCSS === 'function') injectTileCSS(); };
+      if (out.toBlob) out.toBlob(bl => { IMG[t] = bl ? URL.createObjectURL(bl) : out.toDataURL('image/png'); done(); }, 'image/png');
+      else { IMG[t] = out.toDataURL('image/png'); done(); }
     }
   }
   sc.remove(m.g); renderer.toneMappingExposure = oldEx; renderer.setClearColor(0x000000, 1);
   catcher.geometry.dispose(); key.shadow.map && key.shadow.map.dispose();
   if (!corner){ renderer.setPixelRatio(oldPR); if (ok) resize(); } else if (ok) invalidate();
-  if (tileT >= 42){ tileMat.map.dispose(); tileMat.dispose(); tileMat = null; return true; }
+  if (tileT >= 42){ const l = LITE.get(tileMat); if (l){ LITE.delete(tileMat); l.dispose(); } tileMat.map.dispose(); tileMat.dispose(); tileMat = null; }
+  return false;
   return false;
 }
 
@@ -1991,10 +2011,15 @@ async function init(host){
   room.rug.renderOrder = 2; floor.renderOrder = 3;
   scene.matrixWorldAutoUpdate = false; hscene.matrixWorldAutoUpdate = false; // draw() brings the matrices up to date once, before the batches read them
   performance.mark('tw-build'); await tick(94);
-  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(learned.ts); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (softGL && window.TW_auto) setTableScale(.75); } // drawing in software: the moving table smaller from the start performance.mark('tw-tier');
+  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(Math.max(.75, learned.ts)); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (softGL && window.TW_auto) setTableScale(.75); } // drawing in software: the moving table smaller from the start performance.mark('tw-tier');
   qHold = performance.now() + 1500;
-  window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game'){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
+  window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game' || tier === 0){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
   window.addEventListener('resize', resize);
+  // the graphics chip can be taken away (a Chromebook short of memory does this). The browser usually gives it back:
+  // then everything is sent to it again and the table is drawn. If it does not come back soon, say so plainly
+  let lostT = 0;
+  canvas.addEventListener('webglcontextlost', () => { clearTimeout(lostT); lostT = setTimeout(() => glLost(true), 4000); });
+  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lostT); glLost(false); shadowDirty = 2; invalidate(); });
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp);
   canvas.addEventListener('pointermove', onMove);
@@ -2007,6 +2032,19 @@ async function init(host){
   window.TW_V = { tiles, hand, cam, hcam, scene, hscene, renderer, M, spot, hspot, get handH(){ return handH; }, get lessonDbg(){ const r = (lessonPts || []).map(q => screenXY(cam, q[0], q[1], q[2])); return { n: r.length, top: Math.min(...r.map(a => a.y)), bot: Math.max(...r.map(a => a.y)), lessonTop, H, handH, stripH, ct: Object.assign({}, ct), cv: Object.assign({}, cv) }; }, get camDbg(){ return { cv: Object.assign({}, cv), ct: Object.assign({}, ct), look: Object.assign({}, look), push, pushT, pushZoom, tableView, W, H, handH, stripH, playX, playZ }; } };
   window.TW_dragdbg = () => ({ drag: drag && { id: drag.id, moved: drag.moved, ins: drag.ins, out: drag.out }, canArrange: canArrange(), canThrow: canThrow(), handH, H });
   return true;
+}
+function glLost(on){
+  let el = document.getElementById('glLost');
+  if (!on){ if (el) el.hidden = true; return; }
+  if (!el){
+    el = document.createElement('div'); el.id = 'glLost'; el.className = 'paper'; el.setAttribute('role', 'alertdialog');
+    el.style.cssText = 'position:fixed;z-index:90;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100% - 32px));padding:18px 20px;display:flex;flex-direction:column;gap:10px;align-items:flex-start';
+    el.innerHTML = '<b style="font-size:20px">The table went dark</b><span data-gltext></span><button class="tbtn prime" data-glreload>Reload the game</button>';
+    el.querySelector('[data-glreload]').onclick = () => location.reload();
+    document.body.appendChild(el);
+  }
+  el.querySelector('[data-gltext]').textContent = 'Your device ran short of graphics memory.' + (S && S.mode === 'play' ? ' Your game is saved.' : ''); // only a regular game is saved turn by turn
+  el.hidden = false;
 }
 function setMode(m){
   const first = mode === 'none';
@@ -2079,5 +2117,5 @@ function pointXY(x, z, y = 0){ return screenXY(cam, x, y, z); }
 /* where the next tile will be drawn from, so the count can sit beside it */
 function plaqueXY(s){ const P = plaques[s]; if (!P || !P.g.visible) return null; return screenXY(cam, P.g.position.x, P.g.position.y, P.g.position.z); }
 function wallXY(){ if (!S || !S.wall || !S.wall.length) return null; const o = tiles[S.wall[0].id]; if (!o || !o.g.visible) return null; const q = o.tgt || o.pos; return screenXY(cam, q.x, q.y + .9, q.z); }
-return { flying, winBeat, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, setTableScale, setRoom, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
+return { flying, winBeat, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42 && encoded >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, setTableScale, setRoom, get smallFlips(){ return smallFlips; }, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
 })();
