@@ -659,7 +659,7 @@ const SIDE_ORDER = [0, 3, 2, 1]; // walls clockwise from yours: you, left, top, 
    little small, it is only the supply), then that player's row: hidden tiles standing, sets lying face up at its right end.
    Your own sets lie on the near edge of the cloth, to the right, beside your rack. */
 const DS = 1.55, DCOLS = 6, DSTEP = TW * 1.02 * DS, DROW = TL * DS + .06, DOFF = .9, DOUT = 10.55, DIN = DOUT - 3 * DROW;
-const WS = .86, WALL_V = 11.25, HAND_V = 12.75, ROW_V = 12.52, MS = 1, PATCH_M = .12;
+const WS = .86, WALL_V = 11.25, HAND_V = 12.75, ROW_V = 12.51, MS = .9, PATCH_M = .12;
 function discardSlot(i, n){
   const rows = Math.max(3, Math.ceil(n / DCOLS)), k = rows > 3 ? 3 / rows : 1; // a very long hand packs a fourth row into the same space
   const row = Math.floor(i / DCOLS), col = i % DCOLS;
@@ -1321,7 +1321,7 @@ function lessonFrame(want){
    2       tiles go out in fours to each seat: two stacks go down, four tiles come up in that seat's row; yours rise into the rack
    4       your tiles slide into order
    0       play */
-const hotIds = new Set(); let rackOffT = 0, lastHandKey = null, dealPhase = 0, lastDiscardId = null, lastDiscardFrom = null, winMark = null, dealOrder = null;
+const hotIds = new Set(); let rackOffT = 0, washT = 0, dealRunning = false, lastHandKey = null, dealPhase = 0, lastDiscardId = null, lastDiscardFrom = null, winMark = null, dealOrder = null;
 const WIN_SC = 1.85, WIN_TILT = 38 * DEG; // the winning hand: nearly twice a tile in the hand row, tipped up toward you
 const rimOn = new Set();
 const RMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
@@ -1358,6 +1358,11 @@ function sync(){
   const want = new Map(); // id -> {where, zone, pose, snd, wait, dwell}
   const key = S.handNo + ':' + S.dealer + ':' + S.slotKey;
   const fresh = key !== lastHandKey;
+  // a new hand dealt over the last one: until the deal runs, the old tiles only go down into the cloth where they lie (no heap
+  // shoved across the table to the new places)
+  if (fresh && lastHandKey !== null && dealPhase === 0 && !autotest && S.mode !== 'lesson' && !dealRunning){
+    dealPhase = 'wash'; clearTimeout(washT); washT = setTimeout(() => { if (dealPhase === 'wash' && !dealRunning){ dealPhase = 0; lastHandKey = null; sync(); } }, 4000);
+  }
   if (fresh){ lastHandKey = key; pushT = 0; lastMeldKey = new Map(); arrive = new Map(); arriveN = 0; winMark = null; swellT = 0; trayW = 0; }
   const lesson = S.mode === 'lesson', rm = reduced();
   if (dealPhase === 'wash'){
@@ -1434,7 +1439,7 @@ function sync(){
         // A new set: the claimed tile leads, the rest follow and lock on
         const fsc = .85, fst = TW * fsc * 1.04, mst = TW * MS * 1.03, side = narrow && pi % 2, rowV = side ? 11.22 : lesson && pi === 0 ? LESSON_ROW : ROW_V; // in the lesson your sets lie beside your first throw, where the lesson's camera looks
         // the others' sets and flowers lie behind their wall, so they are tipped up toward the middle of the table to be read over it
-        const tip = pi && !side ? -24 * DEG : 0, lift = Math.sin(Math.abs(tip)) * TL / 2;
+        const tip = pi && !side ? -20 * DEG : 0, lift = Math.sin(Math.abs(tip)) * TL / 2; // tipped tiles fit between the wall (11.82) and the rail (13.2): .9 size at 20 degrees takes 1.34
         let order = [];
         if (pi !== 0 && !winner){
           for (const x of p.hand) if (!arrive.has(x.id)){ const di = S.dealt && S.dealt.get(x.id); arrive.set(x.id, di != null && (dealing || fresh) ? di : 1000 + arriveN++); }
@@ -1460,7 +1465,7 @@ function sync(){
           m.tiles.forEach((x, i) => {
             const down = m.concealed && m.type === 'kong' && (i === 0 || i === 3);
             const wt = !isNew || rm ? 0 : m.claimed === x.id ? 0 : .07 + i * .035;
-            want.set(x.id, { where: 'main', zone: 'meld', wait: wt, snd: isNew ? (i === lastI ? (m.type === 'chow' ? 'chow' : m.type === 'kong' ? 'kong' : 'pung') : null) : 'place', pose: reach(pose(pi, u + mst / 2, rowV, LIE * MS + lift, down ? DOWN - tip : tip, 0, MS, x.id), .7) });
+            want.set(x.id, { where: 'main', zone: 'meld', wait: wt, snd: isNew ? (i === lastI ? (m.type === 'chow' ? 'chow' : m.type === 'kong' ? 'kong' : 'pung') : null) : 'place', pose: reach(pose(pi, u + mst / 2, rowV, LIE * MS + lift * MS, down ? DOWN - tip : tip, 0, MS, x.id), .7) });
             u += mst;
           });
           u += .25;
@@ -1978,7 +1983,8 @@ function hurry(){
 }
 const dealing = () => dealPhase !== 0;
 async function deal(){
-  if (!ok || mode !== 'game' || autotest) return;
+  if (!ok || mode !== 'game' || autotest){ if (dealPhase === 'wash') dealPhase = 0; return; }
+  dealRunning = true; clearTimeout(washT);
   try {
     const rm = reduced(), out = tiles.some(o => o.g.visible);
     // the last hand goes down into the table, all at once
@@ -1990,7 +1996,7 @@ async function deal(){
     dealPhase = 2; render(); await pause(rm ? 300 : 17 * DEAL_GAP * 1000 + 480);
     // your tiles slide into order
     dealPhase = 4; render(); await pause(rm ? 100 : 400);
-  } finally { dealPhase = 0; dealOrder = null; if (S && mode === 'game') render(); }
+  } finally { dealPhase = 0; dealRunning = false; dealOrder = null; if (S && mode === "game") render(); }
 }
 function warmUp(){ setTimeout(() => window.requestIdleCallback ? requestIdleCallback(prewarm, { timeout: 2500 }) : prewarm(), 800); expo = .0; expoT = 1; expoK = 1.5; booting = false; if (ok){ renderer.toneMappingExposure = .02; wake(); } }
 function pushTo(pi, amt = 1){
