@@ -24,6 +24,22 @@ Options:
 The fonts live in `source/build/fonts*.css`, already cut down to the characters the game shows.
 `python3 subset_fonts.py` cuts them again after you change them (it needs `fonttools` and `brotli`).
 
+## Checking a release
+
+`bash source/tests/check.sh` builds both versions and checks them, one browser at a time (about 6 minutes). It prints PASS or FAIL for each step:
+
+| Step | What it checks |
+|---|---|
+| build-normal, build-coolmath | both versions build |
+| autotest-normal, autotest-coolmath | 3 whole matches played by the computer, with no errors |
+| lesson-1366x768, lesson-800x600-coolmath | the 10-step lesson and the guided hand, played by taps, on a laptop and in Coolmath's 800x600 frame |
+| newplayer-hand | a new player's first real hand, played by taps |
+| coolmath-check | the Coolmath version has no test hooks, no addresses or links, no Friends or Online, and sends Coolmath's start events |
+| chromebook-sample | frame times on a school-Chromebook profile (ChromeOS, Intel UHD 600, CPU 4x slower). The numbers are for reading: a machine with no graphics chip draws far slower than a real Chromebook |
+
+Logs and screenshots go to `/tmp/tw-check` (set `CHECK_OUT` to change it). The exit code is the number of failed steps.
+It needs Python 3, Node with Playwright, and Playwright's Chromium (`NODE_PATH` and `PLAYWRIGHT_BROWSERS_PATH` if they are not in the usual place).
+
 ## The Coolmath Games version
 
 Coolmath Games does not allow typed names, links to other sites or outside servers, and it asks for its own hooks.
