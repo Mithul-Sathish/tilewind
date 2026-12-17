@@ -1902,6 +1902,11 @@ async function init(host){
   qHold = performance.now() + 1500;
   window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game'){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
   window.addEventListener('resize', resize);
+  // the graphics chip can be taken away (a Chromebook short of memory does this). The browser usually gives it back:
+  // then everything is sent to it again and the table is drawn. If it does not come back soon, say so plainly
+  let lostT = 0;
+  canvas.addEventListener('webglcontextlost', () => { clearTimeout(lostT); lostT = setTimeout(() => glLost(true), 4000); });
+  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lostT); glLost(false); shadowDirty = 2; invalidate(); });
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp);
   canvas.addEventListener('pointermove', onMove);
@@ -1914,6 +1919,19 @@ async function init(host){
   window.TW_V = { tiles, hand, cam, hcam, scene, hscene, renderer, M, spot, hspot, get handH(){ return handH; }, get camDbg(){ return { cv: Object.assign({}, cv), ct: Object.assign({}, ct), look: Object.assign({}, look), push, pushT, pushZoom, tableView, W, H, handH, stripH, playX, playZ }; } };
   window.TW_dragdbg = () => ({ drag: drag && { id: drag.id, moved: drag.moved, ins: drag.ins, out: drag.out }, canArrange: canArrange(), canThrow: canThrow(), handH, H });
   return true;
+}
+function glLost(on){
+  let el = document.getElementById('glLost');
+  if (!on){ if (el) el.hidden = true; return; }
+  if (!el){
+    el = document.createElement('div'); el.id = 'glLost'; el.className = 'paper'; el.setAttribute('role', 'alertdialog');
+    el.style.cssText = 'position:fixed;z-index:90;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100% - 32px));padding:18px 20px;display:flex;flex-direction:column;gap:10px;align-items:flex-start';
+    el.innerHTML = '<b style="font-size:20px">The table went dark</b><span data-gltext></span><button class="tbtn prime" data-glreload>Reload the game</button>';
+    el.querySelector('[data-glreload]').onclick = () => location.reload();
+    document.body.appendChild(el);
+  }
+  el.querySelector('[data-gltext]').textContent = 'Your device ran short of graphics memory.' + (S && S.mode === 'play' ? ' Your game is saved.' : ''); // only a regular game is saved turn by turn
+  el.hidden = false;
 }
 function setMode(m){
   const first = mode === 'none';
