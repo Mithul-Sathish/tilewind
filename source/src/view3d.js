@@ -1075,10 +1075,11 @@ function frame(now){
   if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ settleV += (-140 * settle - 23.7 * settleV) * dt; settle += settleV * dt; busy = true; } else { settle = 0; settleV = 0; }
   if (flick > .004){ flick *= Math.exp(-dt * 4.5); spot.intensity = KEY_T * (1 + flick * .22 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, Math.min(1, flick * .8)); busy = true; } else if (flick){ flick = 0; spot.intensity = KEY_T * (1 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, swell * .45); }
   if (boardFx(dt, now)) busy = true;
-  const drift = mode === 'home' && !reduced() && !window.TW_fast && !document.hidden;
+  const drift = mode === 'home' && tier > 0 && !reduced() && !window.TW_fast && !document.hidden; // the Low look keeps the title still: drawn once, sharp, and then nothing to draw
   { const tgt = drift ? Math.sin(now / 11000) * (W < H ? .12 : .3) : 0, d = tgt - homeYaw; if (Math.abs(d) > .0004){ homeYaw += d * Math.min(1, dt * (drift ? 3 : 2.4)); if (!drift) busy = true; } else homeYaw = tgt; }
   updateCam(); cam.position.y += settle; cam.updateMatrixWorld();
   const c0 = prof.on ? performance.now() : 0;
+  rawAvg = rawAvg * .8 + Math.min(raw, 250) * .2; // how long frames have been taking lately (the smaller table is only for when they are slow)
   draw(busy || drift);
   if (prof.on){ if (prof.sync){ const g = renderer.getContext(), px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } prof.frames.push({ l: prof.label, raw, cost: performance.now() - c0, js: c0 - now }); }
   window.TW_busy = busy;
@@ -1134,8 +1135,8 @@ const PXQ = +new URLSearchParams(location.search).get('px') || 0; // test only: 
 function lowPx(){ const css = Math.max(1, innerWidth * innerHeight); return Math.min(devicePixelRatio || 1, Math.max(1, Math.min(1.5, Math.floor(Math.sqrt(9e5 / css) * 8) / 8))); }
 function startPx(){ if (PXQ) return PXQ; return tier === 2 ? 2 : tier === 1 ? (weakGpu ? 1.25 : 2) : softGL ? 1 : lowPx(); } // drawing in software (no graphics chip in use): three quarters resolution from the start
 /* when frames run slow: soft filtered shadows go first, then resolution a quarter step at a time down to one pixel per pixel,
-   then the Low look, then an even 30 frames a second, then the table drawn smaller while it moves (three quarters), then the
-   room round the table, then the moving table at half, and last a sharp phone's extra resolution. The canvas never drops below
+   then the Low look, then an even 30 frames a second, then the room round the table, then the table drawn at three quarters
+   during long moves, and last a sharp phone's extra resolution. The canvas never drops below
    one pixel per pixel: tiles at rest, and your rack always, stay sharp. */
 function stepDown(){
   const eff = Math.min(devicePixelRatio || 1, pxCap);
@@ -1144,9 +1145,8 @@ function stepDown(){
   else if (tier === 1 && eff > 1.01){ px(Math.max(1, eff - .25)); }
   else if (tier === 1){ tier = 0; pxCap = Math.min(pxCap, lowPx()); applyTier(true); }
   else if (!fps30){ fps30 = true; window.TW_fps30 = true; }
-  else if (tableScale > .76){ setTableScale(.75); }
   else if (roomOn){ setRoom(false); }
-  else if (tableScale > .51){ setTableScale(.5); }
+  else if (tableScale > .76){ setTableScale(.75); }
   else if (eff > 1.01){ px(Math.max(1, eff - .25)); } // a sharp phone screen gives up its extra sharpness last
   else return;
   perfSave();
@@ -1195,7 +1195,12 @@ function draw(moving){
   // the board under your rack covers the bottom of the screen: the table is not drawn there only to be painted over
   const cut = handH > 0 && rackLedge.visible ? ledgeTop() : H;
   renderer.shadowMap.needsUpdate = sh;
-  if (moving && tableScale < 1) drawTableSmall(tableScale, cut);
+  // the smaller table only for a sustained move (not a single throw), held for the whole of it, and never again within a
+  // second of coming back to sharp: so it does not blink between soft and sharp
+  const t = performance.now();
+  if (!moving){ if (smallOn){ smallOn = false; smallOff = t; } moveFrom = 0; }
+  else { if (!moveFrom) moveFrom = t; if (!smallOn && tableScale < 1 && rawAvg > 45 && t - moveFrom > 400 && t - smallOff > 1000){ smallOn = true; smallFlips++; } }
+  if (smallOn) drawTableSmall(tableScale, cut);
   else {
     if (cut < H - 2){ renderer.setScissorTest(true); renderer.setScissor(0, H - cut, W, cut); }
     renderer.render(scene, cam);
@@ -1206,7 +1211,7 @@ function draw(moving){
 /* a slow machine draws the table at a lower resolution only while something moves, then stretches it to the screen.
    The frame where everything comes to rest is drawn in full, and the rack is always drawn in full, so every tile you
    read or count is sharp. The canvas itself never drops below one pixel per screen pixel. */
-let lowTex = null, lowScene = null, lowCam = null, lowMat = null;
+let lowTex = null, lowScene = null, lowCam = null, lowMat = null, smallOn = false, smallOff = 0, moveFrom = 0, smallFlips = 0, rawAvg = 0;
 function drawTableSmall(sc, cut){
   const pr = renderer.getPixelRatio(), bw = Math.max(1, Math.floor(W * pr * sc)), bh = Math.max(1, Math.floor(H * pr * sc));
   if (!lowTex || lowTex.image.width !== bw || lowTex.image.height !== bh){
@@ -1913,9 +1918,9 @@ async function init(host){
   room.rug.renderOrder = 2; floor.renderOrder = 3;
   scene.matrixWorldAutoUpdate = false; hscene.matrixWorldAutoUpdate = false; // draw() brings the matrices up to date once, before the batches read them
   performance.mark('tw-build'); await tick(94);
-  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(learned.ts); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (softGL && window.TW_auto) setTableScale(.75); } // drawing in software: the moving table smaller from the start performance.mark('tw-tier');
+  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(Math.max(.75, learned.ts)); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (softGL && window.TW_auto) setTableScale(.75); } // drawing in software: the moving table smaller from the start performance.mark('tw-tier');
   qHold = performance.now() + 1500;
-  window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game'){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
+  window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game' || tier === 0){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
   window.addEventListener('resize', resize);
   // the graphics chip can be taken away (a Chromebook short of memory does this). The browser usually gives it back:
   // then everything is sent to it again and the table is drawn. If it does not come back soon, say so plainly
@@ -2018,5 +2023,5 @@ function pointXY(x, z, y = 0){ return screenXY(cam, x, y, z); }
 /* where the next tile will be drawn from, so the count can sit beside it */
 function plaqueXY(s){ const P = plaques[s]; if (!P || !P.g.visible) return null; return screenXY(cam, P.g.position.x, P.g.position.y, P.g.position.z); }
 function wallXY(){ if (!S || !S.wall || !S.wall.length) return null; const o = tiles[S.wall[0].id]; if (!o || !o.g.visible) return null; const q = o.tgt || o.pos; return screenXY(cam, q.x, q.y + .9, q.z); }
-return { flying, winBeat, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42 && encoded >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, setTableScale, setRoom, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
+return { flying, winBeat, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42 && encoded >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, setTableScale, setRoom, get smallFlips(){ return smallFlips; }, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
 })();
