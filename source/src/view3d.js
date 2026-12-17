@@ -328,7 +328,13 @@ function roomEnv(){
 }
 
 /* ---------- scenes ---------- */
-const seatLines = [], patches = []; let hotMark = null, pointer = null, newRing = null, rackGlow = null, winTray = null, trayW = 0, trayD = [0, 0]; const PATCH_A = .1;
+const seatLines = [], patches = []; let hotMark = null, pointer = null, newRing = null, rackGlow = null, winTray = null, trayW = 0, trayD = [0, 0]; const PATCH_A = .16;
+/* a seat's felt patch covers just the rows its throws fill (one at the start), so the colour sits under that player's tiles */
+function setPatchRows(s, rows){
+  const m = patches[s]; if (!m || m.userData.rows === rows) return; m.userData.rows = rows;
+  const d = rows * DROW - .06; m.geometry.dispose(); m.geometry = new T3.ShapeGeometry(rrect(DCOLS * DSTEP + 2 * PATCH_M, d + 2 * PATCH_M, .4), 4);
+  const [x, z] = seatXZ(s, DOFF, DIN + d / 2); m.position.set(x, .004, z); wake();
+}
 /* a rounded rectangle, centred, for flat marks on the cloth */
 function rrect(w, h, r){ const s = new T3.Shape(), x = -w / 2, y = -h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h); s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s; }
 let spot, hspot, hemiMain, turnSpot, felt, floor, rail, rackGroup, rackBars = [], tipDot, rackLedge;
@@ -921,6 +927,7 @@ function boardFx(dt, now){
     const ld = game || (S && S.mode === 'lesson') ? S.lastDiscard : null, o = ld && mode === 'game' && S.turn !== -1 ? tiles[ld.id] : null;
     const show = !!(o && o.g.visible && !flying(o.id) && o.zone === 'disc');
     newRing.visible = show;
+    if (show && newRing.userData.from !== ld.from){ newRing.userData.from = ld.from; newRing.material.color.set(SEAT[ld.from] ? SEAT[ld.from].bright : 0xF2CF74); } // the ring takes the thrower's colour
     if (show){ newRing.position.set(o.pos.x, .007, o.pos.z); newRing.rotation.set(-Math.PI / 2, o.rot.y, 0, 'YXZ'); newRing.scale.setScalar(o.sc); }
   }
   // the lamp swells a little while a winning hand is shown
@@ -948,15 +955,19 @@ function placeCam(c, R, tx, tz, ox = 0, oz = 0, tilt = cv.tilt){ c.position.set(
    canvas; the rack, the strip under the rail and the HUD bands are kept clear by margins, so when one of them changes size
    the camera eases to its new frame instead of the picture jumping. */
 const box = (x0, x1, z0, z1, y1 = .8) => { const out = []; for (const x of [x0, x1]) for (const z of [z0, z1]) for (const y of [0, y1]) out.push([x, y, z]); return out; };
-let lessonPts = null, lessonTop = 0;
+let lessonPts = null, lessonTop = 0, lessonAt = 0;
 function frameBox(aspect){ // in table view a phone zooms onto the four discard grids
   const portrait = aspect < .9;
   if (mode !== 'game') return { pts: box(-14.7, 14.7, -14.7, 14.7), fx: portrait ? 1.32 : .7, yt: portrait ? 1.32 : .7, yb: portrait ? -1.32 : -.7, tilt: portrait ? 44 : aspect > 1.9 ? 60 : 58, home: true };
   if (S && S.mode === 'lesson'){
     // the lesson's own frame: its tiles, under the lesson card, nearly from above
     let pts = box(-6, 6, -1, 5);
-    if (lessonPts && lessonPts.length){ const xs = lessonPts.map(p => p[0]), zs = lessonPts.map(p => p[2]), ys = lessonPts.map(p => p[1]); pts = box(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), Math.max(...ys)); }
-    return { pts, fx: .94, top: lessonTop, bot: 10, tilt: portrait ? 9 : 16, cx: true };
+    if (lessonPts && lessonPts.length){ // the outermost corners in every direction: enough to frame them exactly, few enough to be quick
+      const keep = new Set();
+      for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) for (const c of [-1, 0, 1]){ if (!a && !b && !c) continue; let best = null, bv = -1e9; for (const q of lessonPts){ const v = a * q[0] + b * q[1] * 2 + c * q[2]; if (v > bv){ bv = v; best = q; } } keep.add(best); }
+      pts = [...keep];
+    }
+    return { pts, fx: .94, top: lessonTop, bot: 10, tilt: portrait ? 9 : 30, cx: true };
   }
   if (tableView) return portrait ? { pts: box(-7.75, 7.75, -7.75, 7.75), tilt: .5 } : { pts: box(-10.2, 10.2, -10.2, 10.2), fx: .98, tilt: .5 };
   if (portrait) return { pts: box(-playX, playX, -15.6, aspect > .7 ? Math.max(playZ, 14.4) : playZ), tilt: 13, top: 50 }; // a phone: as wide as the played tiles reach; a tablet held upright has room for your plaque above the rack
@@ -1324,11 +1335,18 @@ const LESSON_ROW = DIN + TL * DS / 2;
 function lessonFrame(want){
   const L = typeof TW_lesson === 'function' ? TW_lesson() : null, n = L && L.def ? L.def.n : 0, mine = S.players[0].hand.length > 0;
   const key = n + ':' + (mine ? 1 : 0), fresh = key !== lessonKey;
-  const pts = fresh ? [] : (lessonPts || []).slice(), seen = new Set(pts.map(p => p.join())), add = (x, z, sc, y = .3) => { const hx = .62 * sc, hz = .8 * sc; for (const [dx, dz] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]){ const p = [+(x + dx).toFixed(1), +(y + .5 * sc).toFixed(1), +(z + dz).toFixed(1)], k = p.join(); if (!seen.has(k)){ seen.add(k); pts.push(p); } } };
-  for (const w of want.values()) if (w.pose && (w.zone === 'lay' || w.zone === 'disc' || w.zone === 'meld' || w.zone === 'flower')) add(w.pose.x, w.pose.z, w.pose.sc, w.pose.y);
+  const pts = fresh ? [] : (lessonPts || []).slice(), seen = new Set(pts.map(p => p.join())), add = (x, z, sc, y = LIE * sc, rx = 0) => { // the eight corners of the tile as it lies (tipped toward the camera or not)
+    const c = Math.cos(rx), sn = Math.sin(rx);
+    for (const ax of [-TW / 2, TW / 2]) for (const ay of [-TH / 2, TH / 2]) for (const az of [-TL / 2, TL / 2]){
+      const p = [+(x + ax * sc).toFixed(2), +(y + (ay * c - az * sn) * sc).toFixed(2), +(z + (ay * sn + az * c) * sc).toFixed(2)], k = p.join(); if (!seen.has(k)){ seen.add(k); pts.push(p); }
+    }
+  };
+  for (const w of want.values()) if (w.pose && (w.zone === 'lay' || w.zone === 'disc' || w.zone === 'meld' || w.zone === 'flower')) add(w.pose.x, w.pose.z, w.pose.sc, w.pose.y, Math.abs(Math.cos(w.pose.rx)) > .5 ? (Math.cos(w.pose.rx) > 0 ? w.pose.rx : w.pose.rx - Math.PI) : 0);
   if (mine) for (const pi of [0].concat(L && L.def && L.def.seats || [])){ const sl = discardSlot(0, 1), [x, z] = seatXZ(pi, sl.u, sl.v); add(x, z, sl.s); } // your throws, and those of a player the step will have throw
-  const card = document.querySelector('#lesson'), cb = card && !card.hidden ? Math.max(0, card.getBoundingClientRect().bottom) : 0;
-  const top = fresh ? (cb ? cb + 34 : 0) : cb + 34 > lessonTop + 24 ? cb + 34 : lessonTop; // a card that grows by a line or so does not move the camera
+  const card = document.querySelector('#lesson'), body = card && !card.hidden ? card.querySelector('.lbody:not(.leaving)') || card : null, cb = body ? Math.max(0, body.getBoundingClientRect().bottom) : 0; // the step's own card, not the one fading out
+  if (fresh){ lessonAt = performance.now(); setTimeout(() => { if (mode === 'game' && S && S.mode === 'lesson') sync(); }, 420); } // look again once the last step's card has gone
+  const young = performance.now() - lessonAt < 900;
+  const top = fresh || young ? (cb ? cb + 22 : 0) : cb + 22 > lessonTop + 24 ? cb + 22 : lessonTop; // a card that grows by a line or so does not move the camera
   if (!pts.length) return;
   const sig = pts.length + ':' + top + ':' + pts.reduce((a, p) => a + p[0] * 3.1 + p[2] * 7.7, 0).toFixed(2);
   lessonKey = key; lessonPts = pts; lessonTop = top;
@@ -1494,6 +1512,7 @@ function sync(){
         lastMeldKey.set(pi + ':n', true);
       }
       // discards: a grid of six per row in front of the player, in the order thrown
+      setPatchRows(pi, Math.min(3, Math.max(1, Math.ceil(p.discards.length / DCOLS))));
       p.discards.forEach((d, i) => {
         const sl = discardSlot(i, p.discards.length);
         const lifted = S.ui && S.ui.mode === 'claim' && S.lastDiscard && S.lastDiscard.id === d.id;
@@ -1985,7 +2004,7 @@ async function init(host){
   canvas.addEventListener('contextmenu', e => { if (mode === 'game') e.preventDefault(); });
   canvas.addEventListener('click', e => { if (performance.now() < noClick) return; const id = pick(e); if (id !== null){ const b = document.querySelector(`#hand [data-id="${id}"]`); if (b) b.click(); return; } const hit = pickMain(e); if (hit) explainHit(hit); else if (S && S.ui && S.ui.mode === 'read') S.ui.resolve(); });
   setMode('home');
-  window.TW_V = { tiles, hand, cam, hcam, scene, hscene, renderer, M, spot, hspot, get handH(){ return handH; }, get camDbg(){ return { cv: Object.assign({}, cv), ct: Object.assign({}, ct), look: Object.assign({}, look), push, pushT, pushZoom, tableView, W, H, handH, stripH, playX, playZ }; } };
+  window.TW_V = { tiles, hand, cam, hcam, scene, hscene, renderer, M, spot, hspot, get handH(){ return handH; }, get lessonDbg(){ const r = (lessonPts || []).map(q => screenXY(cam, q[0], q[1], q[2])); return { n: r.length, top: Math.min(...r.map(a => a.y)), bot: Math.max(...r.map(a => a.y)), lessonTop, H, handH, stripH, ct: Object.assign({}, ct), cv: Object.assign({}, cv) }; }, get camDbg(){ return { cv: Object.assign({}, cv), ct: Object.assign({}, ct), look: Object.assign({}, look), push, pushT, pushZoom, tableView, W, H, handH, stripH, playX, playZ }; } };
   window.TW_dragdbg = () => ({ drag: drag && { id: drag.id, moved: drag.moved, ins: drag.ins, out: drag.out }, canArrange: canArrange(), canThrow: canThrow(), handH, H });
   return true;
 }
