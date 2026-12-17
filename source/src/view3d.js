@@ -163,26 +163,15 @@ async function buildAtlas(){
   g.filter = 'saturate(1.25) contrast(1.06)'; g.drawImage(img, 0, 0); g.filter = 'none';
   atlasBase = document.createElement('canvas'); atlasBase.width = AW; atlasBase.height = AH; atlasBase.getContext('2d').drawImage(c, 0, 0);
   atlasTex = new T3.CanvasTexture(c); atlasTex.colorSpace = T3.SRGBColorSpace; atlasTex.anisotropy = aniso(true);
-  // carving: ink sits slightly below the ivory, with a soft edge
-  const bw = AW / 2, bh = AH / 2, b = document.createElement('canvas'); b.width = bw; b.height = bh;
-  const bg = b.getContext('2d'); bg.drawImage(c, 0, 0, bw, bh);
-  const id = bg.getImageData(0, 0, bw, bh), d = id.data;
-  for (let i = 0; i < d.length; i += 4){
-    const dist = Math.max(0, Math.abs(d[i] - 239) + Math.abs(d[i + 1] - 230) + Math.abs(d[i + 2] - 210) - 26);
-    const v = 255 - Math.min(1, dist / 100) * 210; d[i] = d[i + 1] = d[i + 2] = v;
-  }
-  bg.putImageData(id, 0, 0);
-  const b2 = document.createElement('canvas'); b2.width = bw; b2.height = bh; const g2 = b2.getContext('2d');
-  g2.filter = small ? 'blur(.6px)' : 'blur(1.1px)'; g2.drawImage(b, 0, 0);
-  bumpTex = new T3.CanvasTexture(b2); bumpTex.anisotropy = atlasTex.anisotropy;
+  bumpSmall = small; bumpTex = new T3.CanvasTexture(makeBump(c)); bumpTex.anisotropy = atlasTex.anisotropy;
   window.TW_atlas = c;
   // the helper marks, drawn once as SVG so the numerals are proper lining figures in the house serif
   const cells = [];
   for (let t = 0; t < 31; t++){
     const x = (t % COLS) * CW, y = Math.floor(t / COLS) * CH, txt = t < 27 ? String(t % 9 + 1) : 'ESWN'[t - 27];
     const col = t < 27 ? ['#A3221B', '#1B3566', '#185E31'][Math.floor(t / 9)] : '#1A1A1A';
-    const bx = x + CW * .045, by = y + CH * .035;
-    cells.push(`<text x="${bx}" y="${by + CH * .2}" text-anchor="start" fill="${col}" font-family="TWserif" font-weight="700" font-size="${CW * (t < 27 ? .36 : .3)}">${txt}</text>`);
+    // in the band the picture leaves free at the top (see composeAtlas), so it never touches a dot or a stick
+    cells.push(`<text x="${x + CW * .05}" y="${y + CH * .158}" text-anchor="start" fill="${col}" font-family="TWserif" font-weight="700" font-size="${CW * (t < 27 ? .27 : .24)}">${txt}</text>`);
   }
   helperImg = new Image();
   helperImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${AW}" height="${AH}" viewBox="0 0 ${AW} ${AH}"><style>${FONT_CSS} text{font-variant-numeric:lining-nums;font-feature-settings:"lnum"}</style>${cells.join('')}</svg>`);
@@ -192,11 +181,40 @@ async function buildAtlas(){
 /* Tile helpers: a number in the corner of every suit tile and a letter on every wind, printed into the face itself
    so they read the same on the rack, in the discards and in the melds */
 let atlasBase = null, helpersOn = false, helperImg = null;
+/* carving: ink sits slightly below the ivory, with a soft edge. Made from the faces as they are drawn, helpers or not */
+let bumpSmall = false;
+function makeBump(c, into){
+  const bw = AW / 2, bh = AH / 2, b = document.createElement('canvas'); b.width = bw; b.height = bh;
+  const bg = b.getContext('2d'); bg.drawImage(c, 0, 0, bw, bh);
+  const id = bg.getImageData(0, 0, bw, bh), d = id.data;
+  for (let i = 0; i < d.length; i += 4){
+    const dist = Math.max(0, Math.abs(d[i] - 239) + Math.abs(d[i + 1] - 230) + Math.abs(d[i + 2] - 210) - 26);
+    const v = 255 - Math.min(1, dist / 100) * 210; d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  bg.putImageData(id, 0, 0);
+  const b2 = into || document.createElement('canvas'); b2.width = bw; b2.height = bh; const g2 = b2.getContext('2d');
+  g2.filter = bumpSmall ? 'blur(.6px)' : 'blur(1.1px)'; g2.drawImage(b, 0, 0); g2.filter = 'none';
+  return b2;
+}
+/* with the helper numbers on, each suit and wind picture is drawn a fifth smaller, at the bottom of its face, and the number
+   sits in the band left free above it: the number never touches a dot, a stick or a sign */
+const HB = .2; let ivoryPx = null, bumpArt = false;
 function composeAtlas(on){
   const c = window.TW_atlas; if (!c || !atlasBase) return;
   const g = c.getContext('2d'); g.save(); g.filter = 'none'; g.drawImage(atlasBase, 0, 0);
-  if (on && helperImg) g.drawImage(helperImg, 0, 0);
-  g.restore(); if (atlasTex) atlasTex.needsUpdate = true; wake();
+  const art = !!(on && helperImg);
+  if (art){
+    if (!ivoryPx){ const q = atlasBase.getContext('2d').getImageData(3, 3, 1, 1).data; ivoryPx = `rgb(${q[0]},${q[1]},${q[2]})`; }
+    for (let t = 0; t < 31; t++){
+      const x = (t % COLS) * CW, y = Math.floor(t / COLS) * CH, k = 1 - HB;
+      g.fillStyle = ivoryPx; g.fillRect(x, y, CW, CH);
+      g.drawImage(atlasBase, x, y, CW, CH, x + CW * HB / 2, y + CH * HB, CW * k, CH * k);
+    }
+    g.drawImage(helperImg, 0, 0);
+  }
+  g.restore();
+  if (atlasTex){ atlasTex.needsUpdate = true; if (bumpTex && bumpTex.image && art !== bumpArt){ bumpArt = art; makeBump(c, bumpTex.image); bumpTex.needsUpdate = true; } }
+  wake();
 }
 function setHelpers(on){ on = !!on; if (on === helpersOn && atlasBase) return; helpersOn = on; composeAtlas(on); }
 function faceGeo(t){
