@@ -350,7 +350,11 @@ function humanTurn(so){
   const actions = [];
   if (so.win) actions.push({ label:'Win!', kind:'win', key:'w', value:{ type:'win' }, sub:['Finish your hand!'] });
   for (const t of so.kongs) actions.push({ label:'Kong', kind:'kong', key:'k', tiles:[t,t,t,t], value:{ type:'kong', t }, sub:['Or throw a tile to skip'] });
-  const ui = { mode:'discard', actions, coach: coachForTurn(so), moment: so.win && callLevel() === 'guided' };
+  // The hand and visible tiles stay fixed until this decision resolves. Share the
+  // analysis between the suggested throw, the preview, hints and mistake checks.
+  const choices = !so.win && settings.coach ? analyzeDiscards(0, { defend: S.diff >= 1 }) : null;
+  S.ui_tip = choices?.[0]?.t ?? null;
+  const ui = { mode:'discard', choices, actions, coach: coachForTurn(so, choices), moment: so.win && callLevel() === 'guided' };
   if (S.mode !== 'tut' && callLevel() !== 'expert' && settings.coach > 0) ui.callout = firstButtons(actions, true);
   if (so.win && callLevel() !== 'expert') snd('canwin'); else snd('turn');
   if (S.mode === 'tut') Object.assign(ui, tutTurn(so));
@@ -524,11 +528,9 @@ function tipWhy(t){
   if ((r === 0 || r === 8) && !near(r === 0 ? 1 : -1)) return '. A 1 or 9 is hard to fit in a run';
   return '';
 }
-function coachForTurn(so){
+function coachForTurn(so, cands){
   if (so.win) return 'Your hand is finished. Press <em>Win!</em>';
-  const cands = analyzeDiscards(0, { defend: S.diff >= 1 });
-  S.ui_tip = cands[0] ? cands[0].t : null;
-  if (settings.coach < 2 || !cands[0]) return 'Throw away 1 tile to end your turn.';
+  if (settings.coach < 2 || !cands?.[0]) return 'Throw away 1 tile to end your turn.';
   if (cands[0].sh === 0) return `Tip: throw away ${tileHTML(cands[0].t)} to be 1 tile from winning.`;
   return `Tip: throw away ${tileHTML(cands[0].t)}${tipWhy(cands[0].t)}.`;
 }
@@ -563,6 +565,33 @@ function myWaits(){
   const u = unseenFor(0);
   return waits.map(t => ({ t, left:u[t] }));
 }
+// A preview belongs only to this choice. Never change the real hand or its ready state.
+function previewThrow(tile){
+  const ui = S.ui;
+  if (!tile || settings.coach !== 2 || ui.mode !== 'discard' || ui.actions?.length ||
+      S.mode === 'lesson' || S.mode === 'tut') return null;
+  const choice = ui.choices?.find(x => x.t === tile.t);
+  if (!choice) return null;
+  if (choice.sh === 0 && !choice.waits){
+    const me = S.players[0], counts = countsOf(me.hand), left = unseenFor(0);
+    counts[tile.t]--;
+    choice.waits = waitsOf(counts, me.melds.length).map(t => ({ t, left: left[t] }));
+  }
+  return choice;
+}
+function throwAdvice(choice){
+  const name = tName(choice.t);
+  if (choice.waits?.length){
+    if (!choice.waits.some(w => w.left)) return 'Every tile you would need is already showing. Try another throw.';
+    return `You picked the ${name}. Tap it again to throw it away.`;
+  }
+  const better = S.ui.choices.find(c => c.sh < choice.sh);
+  if (better) return `Keep the ${name}. Try the ${tName(better.t)} to get closer to winning.`;
+  const copies = S.players[0].hand.filter(x => x.t === choice.t).length;
+  const why = copies === 2 ? 'You have a pair.' : copies >= 3 ? 'You have 3 matching tiles.'
+    : choice.t >= 27 ? 'You have no match for it.' : '';
+  return why ? `You picked the ${name}. ${why} Tap it again to throw it away.` : explainTile(choice.t) + ' Tap it again to throw it away.';
+}
 function readyCheck(){
   const ready = myWaits().length > 0;
   const first = ready && !S.everReady; // the shimmer plays the first time in a hand you get 1 tile from winning
@@ -573,7 +602,7 @@ function readyCheck(){
 /* the one clear mistake the middle coach level speaks up about */
 function mistake(id){
   const me = S.players[0], x = me.hand.find(h => h.id === id); if (!x) return null;
-  const c = analyzeDiscards(0, { defend: S.diff >= 1 }), best = c[0], mine = c.find(k => k.t === x.t);
+  const c = S.ui.choices || analyzeDiscards(0, { defend: S.diff >= 1 }), best = c[0], mine = c.find(k => k.t === x.t);
   if (!best || !mine) return null;
   if (best.sh === 0 && mine.sh > 0) return `Keep that tile. You need it to win soon.`;
   if (mine.sh > best.sh) return `That tile helps you make a set.`;
@@ -596,7 +625,7 @@ function say(text, ms = 0, opt = {}){
   if (!S || autotest) return;
   const now = Date.now(), cur = S.say && S.say.until > now ? S.say : null, q = S.sayQ = S.sayQ || [];
   ms = Math.max(ms, readMs(text));
-  if (cur && cur.text === text){ cur.until = Math.max(cur.until, now + ms); return; }
+  if (cur && cur.text === text && (!cur.alive || cur.alive())){ cur.until = Math.max(cur.until, now + ms); return; }
   if (opt.keep && cur){ q.push({ text, ms, opt }); return; } // a note waits its turn
   if (cur && cur.keep && cur.until - now > 700) q.unshift({ text: cur.text, ms: cur.until - now, opt: { keep: true } }); // and comes back after an answer to a tap
   showSay({ text, until: now + ms, keep: !!opt.keep, alive: opt.alive || null });
@@ -613,7 +642,7 @@ function sayNext(){
 function hint(){
   if (!S || !S.ui) return;
   if (S.ui.mode === 'discard'){
-    const c = analyzeDiscards(0, { defend: S.diff >= 1 })[0]; if (!c) return;
+    const c = (S.ui.choices || analyzeDiscards(0, { defend: S.diff >= 1 }))[0]; if (!c) return;
     S.hintId = pickDiscardTile(0, c.t); say(`Tip: throw away ${tileHTML(c.t)}${tipWhy(c.t)}.`, 0, { alive: () => S.ui && S.ui.mode === 'discard' });
     setTimeout(() => { if (S && S.hintId){ S.hintId = null; render(); } }, 2600);
   } else if (S.ui.mode === 'claim'){ S.showRec = true; render(); }

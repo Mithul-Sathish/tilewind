@@ -624,7 +624,7 @@ const TY = Array.from({ length: 144 }, (_, id) => typeOf0(id)); // the face each
 const typeOf = id => TY[id];
 function retype(id, t){
   if (t == null || t < 0 || TY[id] === t) return; TY[id] = t;
-  const o = tiles[id]; if (o){ o.t = t; o.face.geometry = faceGeos[t]; }
+  const o = tiles[id]; if (o){ tableTilesDirty = true; o.t = t; o.face.geometry = faceGeos[t]; }
   const h = hand.get(id); if (h){ h.t = t; h.face.geometry = faceGeos[t]; }
 }
 function resetTypes(){ for (let id = 0; id < 144; id++) retype(id, typeOf0(id)); }
@@ -644,6 +644,9 @@ function makeTileMesh(t, batched = false){
 /* ---------- every tile in one draw: the bodies, the faces and the contact shadows each go to the GPU as a single
    instanced draw (three for the bodies' ivory, back and seam), not one draw per tile. 700 draws a frame became 5. ---------- */
 let mainB = null, handB = null;
+// A rack hover or drag can animate for many frames while the table stands
+// still. Repack its instances only after layout, type, visibility or pose changes.
+let tableTilesDirty = true;
 // The rack uses the same ink and ivory as the table. Selection lifts the tile and adds a rim.
 function instFace(){
   const out = M.face.clone();
@@ -684,6 +687,9 @@ function fillBatch(B, list){
   if (sA){ B.sh.count = j; B.sh.instanceMatrix.needsUpdate = true; }
 }
 function newState(o){
+  // apply() owns these transforms. Leave settled tiles and their shadows alone.
+  o.g.matrixAutoUpdate = false;
+  if (o.shadow) o.shadow.matrixAutoUpdate = false;
   return Object.assign(o, { pos: new T3.Vector3(), vel: new T3.Vector3(), rot: new T3.Vector3(), rvel: new T3.Vector3(), sc: 1, sv: 0,
     tgt: null, via: null, wait: 0, active: false, landSnd: null });
 }
@@ -820,7 +826,9 @@ function apply(o){
     if (f.kind === 'shake') o.g.position.x += Math.sin(u * Math.PI * 4) * (1 - u) * .07;
     else o.g.position.y += Math.sin(u * Math.PI) * .09;
   }
+  o.g.updateMatrix();
   if (o.shadow){
+    tableTilesDirty = true;
     const show = o.g.visible && o.tgt && o.tgt.y < 1.0 && o.pos.y < 3 && o.pos.y > .2;
     o.shadow.visible = !!show;
     if (show){
@@ -830,6 +838,7 @@ function apply(o){
       o.shadow.scale.set(o.sc * 1.0, o.sc * (standing ? .62 : 1), 1);
       o.shadow.visible = lift < 2.6;
       o.shadow.scale.multiplyScalar(lift < .9 ? 1 + lift * .3 : 1.27 * (2.6 - lift) / 1.7); // grows in as a tile comes down, never pops
+      o.shadow.updateMatrix();
     }
   }
 }
@@ -1327,7 +1336,8 @@ function draw(moving){
   // shadows are drawn again only when something that casts one has moved; a camera move reuses them
   const sh = shadowDirty > 0; if (sh) shadowDirty--;
   if (tier === 0) syncLite();
-  scene.updateMatrixWorld(); fillBatch(mainB, tiles);
+  scene.updateMatrixWorld();
+  if (tableTilesDirty){ fillBatch(mainB, tiles); tableTilesDirty = false; }
   // the board under your rack covers the bottom of the screen: the table is not drawn there only to be painted over
   const cut = handH > 0 && rackLedge.visible ? ledgeTop() : H;
   renderer.shadowMap.needsUpdate = sh;
@@ -1432,6 +1442,7 @@ function claimToRack(o, h, target){
   setTarget(h, target, { keepPos: true, path: 'lift', dur: .55, lift: .65, snd: 'place' });
 }
 function doXfer(o){
+  tableTilesDirty = true;
   // the tile has gone down into the table; it comes up into the rack from below the screen's edge
   const h = handTile(o.id), pz = o.pendingHand; o.pendingHand = null; h.hideAfter = false;
   o.g.visible = false; o.shadow.visible = false; o.active = false; o.tw = null;
@@ -1529,6 +1540,7 @@ function pathOf(z0, z1){
   return 'lift';
 }
 function sync(){
+  tableTilesDirty = true;
   if (!ok || mode !== 'game' || !S || !S.slot) return;
   const want = new Map(); // id -> {where, zone, pose, snd, wait, dwell}
   const key = S.handNo + ':' + S.dealer + ':' + S.slotKey;
@@ -2142,6 +2154,9 @@ async function init(host){
   // nearest first, so the depth test turns away most of the cloth, rug and floor hidden under them (they were drawn first, then painted over)
   mainB.body.renderOrder = mainB.face.renderOrder = -3; felt.renderOrder = -2; rail.children.forEach(m => m.renderOrder = -1);
   room.rug.renderOrder = 2; floor.renderOrder = 3;
+  // Both roots stay at identity. Recomputing them would force the entire
+  // subtree to multiply its matrices again, even for stationary tiles.
+  scene.matrixAutoUpdate = hscene.matrixAutoUpdate = false;
   scene.matrixWorldAutoUpdate = false; hscene.matrixWorldAutoUpdate = false; // draw() brings the matrices up to date once, before the batches read them
   performance.mark('tw-build'); await tick(94);
   ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(Math.max(.75, learned.ts)); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (!tier && window.TW_auto && lowGuess()) setTableScale(.75); } // drawing in software: the moving table smaller from the start performance.mark('tw-tier');

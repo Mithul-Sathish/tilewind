@@ -88,12 +88,19 @@ function render(){
   // while the others play, name what was just thrown so the table is easy to follow
   if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `${faceHTML(S.lastDiscard.from, 'idle', 'xs')}${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
   swapFade($('#coach'), msg || '');
+  const preview = previewThrow(byId.get(S.selected));
+  $('#strip').classList.toggle('preview', !!preview);
   let g = '';
   if (S.turn !== -1 && S.mode !== 'lesson' && !V.dealing()){
     if (me.hand.length % 3 === 1) S.waits = myWaits();
-    const w = S.waits || [];
-    if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near ready">1 tile from winning! You need:</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
-    else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim"><b>${st + 1}</b> tiles from winning</span>`; }
+    const w = preview ? preview.waits || [] : S.waits || [];
+    if (w.length && (preview || me.hand.length % 3 === 1 || S.wasReady)){
+      const label = preview ? 'After this throw, you need' : '1 tile from winning! You need';
+      g = `<span class="near ready">${label}</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
+    } else if (settings.coach === 2 && me.hand.length){
+      const st = preview ? preview.sh : stepsToWin();
+      if (st > 0 && st < 9) g = `<span class="near dim"><b>${st + 1}</b> tiles from winning</span>`;
+    }
   }
   swapFade($('#ghosts'), g);
   $('#bSort').hidden = !manualRack();
@@ -237,7 +244,10 @@ document.addEventListener('click', e => {
       S.selected = id; S.selXY = q ? { x: q.x, y: q.y } : null; snd('pick');
       const x = S.players[0].hand.find(h => h.id === id);
       const n = x ? onTable(x.t) : 0, tbl = n ? ` ${n} more ${n === 1 ? 'is' : 'are'} already showing on the table, so fewer are left to draw.` : '';
-      if (x && settings.coach && S.mode !== 'tut' && S.mode !== 'lesson') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 0, { alive: () => S.selected === id }); else if (x && n) say(`${tName(x.t)}.${tbl}`, 0, { alive: () => S.selected === id }); else render();
+      const preview = previewThrow(x);
+      if (preview){
+        say(throwAdvice(preview), 0, { alive: () => S.selected === id });
+      } else if (x && settings.coach && S.mode !== 'tut' && S.mode !== 'lesson') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 0, { alive: () => S.selected === id }); else if (x && n) say(`${tName(x.t)}.${tbl}`, 0, { alive: () => S.selected === id }); else render();
     }
   }
 });
@@ -275,6 +285,13 @@ $('#bHint').onclick = hint;
 /* tap the helper chip to hear what it means */
 $('#ghosts').addEventListener('click', () => {
   if (!S || S.turn === -1) return;
+  const id = S.selected, preview = previewThrow(S.players[0].hand.find(x => x.id === id));
+  if (preview){
+    const text = preview.waits?.length ? 'Each number shows how many copies are still hidden.' :
+      `After this throw, you would need ${preview.sh + 1} more good tiles to finish your hand.`;
+    say(text, 5200, { alive: () => S.selected === id });
+    return;
+  }
   const w = S.waits || [];
   if (w.length && S.wasReady) say('You are 1 tile from winning. Any of these tiles would finish your hand. The number on each says how many copies are still hidden.', 5200);
   else { const st = stepsToWin(); if (st > 0) say(`You need ${st + 1} more good tiles to finish your hand. Keep tiles that make sets, and throw away the rest.`, 5200); }

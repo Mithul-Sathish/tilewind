@@ -33,6 +33,7 @@ The fonts live in `source/build/fonts*.css`, already cut down to the characters 
 | build-normal, build-coolmath | both versions build |
 | autotest-normal, autotest-coolmath | 3 whole matches played by the computer, with no errors |
 | lesson-1366x768, lesson-800x600-coolmath | the 10-step lesson and the guided hand, played by taps, on a laptop and in Coolmath's 800x600 frame |
+| throw-preview | previewing different throws updates winning tiles and hidden counts without changing the hand |
 | daily-rematch | the same starting tiles on each try, alternate first throws and saved best scores at 800×600 and 390×844 |
 | newplayer-hand | a new player's first real hand, played by taps |
 | coolmath-check | the Coolmath version has no test hooks, no addresses or links, no Friends or Online, and sends Coolmath's start events |

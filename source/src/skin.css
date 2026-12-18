@@ -90,7 +90,7 @@ body.athome #veil::before{opacity:1;background:rgba(10,6,3,.42)}
 .near{font:600 16px/1 var(--display);letter-spacing:0;text-transform:none;color:#FFE2A0}
 .near.dim{color:#D9CAA8}
 .ghost{opacity:1}.ghost.none{opacity:.35}
-.ghost i{background:var(--red);border:0;font:600 12px/16px var(--display);color:#fff;height:17px;min-width:17px;border-radius:9px}
+.ghost > i{background:var(--red);border:0;font:600 12px/16px var(--display);color:#fff;height:17px;min-width:17px;border-radius:9px}
 @media (max-width:719px){
   #strip{display:block;padding:0}
   .coach{position:absolute;left:8px;right:8px;top:2px;max-width:none;font-size:16px}
@@ -753,4 +753,21 @@ body.athome #veil::before{background:rgba(10,6,3,.16)}
   .win-tray > div:nth-child(3){animation-delay:.12s}
   .win-tray > div:nth-child(4){animation-delay:.18s}
   .win-tray > div:nth-child(n+5){animation-delay:.24s}
+}
+
+/* The selected throw and its possible winning tiles share the strip with the hint button. */
+#strip.preview{display:flex;justify-content:space-between;gap:8px}
+#strip.preview > :is(#ghosts,#coach,#ctl){position:static;flex:none}
+#strip.preview #coach{flex:1;max-width:500px;font-size:16px}
+#strip.preview #ghosts > span{flex-wrap:nowrap}
+#strip.preview .near{max-width:118px;line-height:1.14}
+@media (max-width:719px){
+  #strip.preview{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 1fr;gap:2px 4px;padding:0 8px;background:#19130e;box-shadow:inset 0 1px #594733}
+  #strip.preview #ghosts{grid-area:1/1/2/-1;place-self:center;max-width:100%;overflow-x:auto;scrollbar-width:none}
+  #strip.preview #ghosts > span{background:none;box-shadow:none;padding:2px 6px 5px;gap:6px;width:max-content}
+  #strip.preview #ghosts .near{max-width:120px;flex-shrink:0}
+  #strip.preview #ghosts .near.dim{max-width:none}
+  #strip.preview #coach{grid-area:2/1;align-self:center;font-size:14px;line-height:1.12}
+  #strip.preview #coach > span{padding:4px 7px}
+  #strip.preview #ctl{grid-area:2/2}
 }
