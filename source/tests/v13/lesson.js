@@ -20,6 +20,13 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
   const text = () => p.evaluate(() => { const l = document.querySelector('#lesson .lbody:not(.leaving)'); const c = document.querySelector('#callout:not([hidden]) p'); const co = document.querySelector('#coach'); const w = document.querySelector('#actions .whyline');
     return { lesson: l ? [...l.querySelectorAll('.le,h2,p')].map(e => e.textContent.trim()).join(' | ') : '', callout: c ? c.textContent : '', coach: co ? co.textContent.trim() : '', why: w ? w.textContent : '' }; });
   const note = async tag => { const t = await text(); log.push(`[${tag}] ` + JSON.stringify(t)); };
+  const checkOutline = async (area, expected) => {
+    const actual = await p.evaluate(area => {
+      const tiles = area === 'rack' ? [...TW_V.hand.values()] : TW_V.tiles;
+      return tiles.filter(t => t.g.visible && t.rim.visible).map(t => t.t).sort((a,b) => a-b);
+    }, area);
+    if (actual.join() !== expected.join()) throw new Error(`${area} outlines: expected ${expected}, got ${actual}`);
+  };
   const tapLay = async pred => { const xy = await p.evaluate(src => { const f = eval(src); const S = TW_state(); const L = S.lay.find(f); if (!L) return null; return TW_api.V.tileXY(L.id); }, pred); if (!xy) throw new Error('no lay tile ' + pred); await tap(xy.x, xy.y - 4); await p.waitForTimeout(700); };
   const tapHand = async (t, twice = true) => { const xy = await p.evaluate(t => { const S = TW_state(); const x = S.players[0].hand.find(h => h.t === t); return x ? TW_api.V.handXY(x.id) : null; }, t); if (!xy) throw new Error('no hand tile ' + t); await tap(xy.x, xy.y); await p.waitForTimeout(350); if (twice){ await tap(xy.x, xy.y); await p.waitForTimeout(600); } };
   const next = async () => { await p.waitForTimeout(400); const bt = await p.$('#lesson .lbody:not(.leaving) [data-lnext]'); const dis = await bt.isDisabled(); if (dis) throw new Error('Next disabled'); const r = await bt.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(1500); };
@@ -37,7 +44,7 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
   if (GAME) await p.evaluate(() => { const P = TW_api.profile; P.asked = true; P.tut = true; P.lessonDone = true; P.intro = 1; Object.assign(TW_api.settings, { coach: 2, helpers: true, calls: 'guided', difficulty: 0, big: true, length: 1 }); TW_api.save(); });
   const pb = await (await p.$('#hPlay')).boundingBox(); await tap(pb.x + pb.width / 2, pb.y + pb.height / 2);
   if (!GAME){
-  await step(1); await snap('l1'); await tapLay('L => L.t === 0'); await note('l1-wrong'); await snap('l1-wrong'); await tapLay('L => L.t === 27'); await note('l1-ok'); await fit('l1-ok'); await snap('l1-ok'); await next();
+  await step(1); await snap('l1'); await tapLay('L => L.t === 0'); await note('l1-wrong'); await snap('l1-wrong'); await checkOutline('table', [0,1,2]); await tapLay('L => L.t === 27'); await note('l1-ok'); await fit('l1-ok'); await snap('l1-ok'); await checkOutline('table', [27,27]); await next();
   await step(2); await snap('l2'); await tapLay('L => L.t === 9'); await note('l2-wrong'); await tapLay('L => L.t === 13'); await note('l2-ok'); await next();
   await step(3); await snap('l3'); await tapLay('L => L.t === 21'); await note('l3-wrong'); await tapLay('L => L.t === 18'); await note('l3-mid'); await tapLay('L => L.t === 24'); await note('l3-ok'); await snap('l3-ok'); await next();
   await step(4); await snap('l4'); await tapLay('L => L.t === 5'); await note('l4-wrong'); await snap('l4-wrong'); await tapLay('L => L.t === 3'); await note('l4-mid'); await tapLay('L => L.t === 7'); await note('l4-ok'); await fit('l4-ok'); await snap('l4-ok'); await next();
@@ -47,9 +54,9 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
   await step(7); await snap('l7'); await tapLay('L => L.t === 8'); await note('l7-kong'); await tapLay('L => L.cand && L.t === 15'); await note('l7-wrong'); await tapLay('L => L.cand && L.t === 24'); await note('l7-ok'); await fit('l7-ok'); await snap('l7-ok'); await next();
   await step(8); await snap('l8'); await tapLay('L => L.wall'); await p.waitForTimeout(900); await note('l8-drew'); await fit('l8-drew'); await snap('l8-drew');
   await tapHand(0); await note('l8-wrongthrow'); await snap('l8-wrongthrow'); await tapHand(29); await p.waitForTimeout(1500); await note('l8-ok'); await snap('l8-ok'); await next();
-  await step(9); await p.waitForFunction(() => document.querySelector('#actions .call.k-chow'), null, { timeout: 15000 }); await p.waitForTimeout(800); await note('l9-claim'); await snap('l9-claim');
-  let c = await (await p.$('#actions .call.k-chow')).boundingBox(); await tap(c.x + c.width / 2, c.y + c.height / 2); await p.waitForTimeout(1600); await note('l9-ok'); await snap('l9-ok'); await next();
-  await step(10); await p.waitForFunction(() => document.querySelector('#actions .call.k-win'), null, { timeout: 15000 }); await p.waitForTimeout(800); await note('l10-claim'); await snap('l10-claim');
+  await step(9); await p.waitForFunction(() => document.querySelector('#actions .call.k-chow'), null, { timeout: 15000 }); await p.waitForTimeout(800); await note('l9-claim'); await snap('l9-claim'); await checkOutline('rack', [12,13]);
+  let c = await (await p.$('#actions .call.k-chow')).boundingBox(); await tap(c.x + c.width / 2, c.y + c.height / 2); await p.waitForTimeout(1600); await note('l9-ok'); await snap('l9-ok'); await checkOutline('rack', []); await next();
+  await step(10); await p.waitForFunction(() => document.querySelector('#actions .call.k-win'), null, { timeout: 15000 }); await p.waitForTimeout(800); await note('l10-claim'); await snap('l10-claim'); await checkOutline('rack', [31,31]);
   c = await (await p.$('#actions .call.k-win')).boundingBox(); await tap(c.x + c.width / 2, c.y + c.height / 2); await p.waitForTimeout(1600); await note('l10-ok'); await snap('l10-ok'); await measure('transition'); await next();
   await p.waitForFunction(() => TW_state()?.mode === 'tut' && TW_state().ui.mode === 'read', null, { timeout: 60000 });
   await report('transition');
@@ -58,7 +65,7 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
     const st = await p.evaluate(() => { const S = TW_state(); return { mode: S && S.ui && S.ui.mode, slip: !!document.querySelector('.slip'), tut: S && S.mode }; });
     if (st.slip){ await p.waitForFunction(() => document.querySelector('.slip .ln.tot:not(.wait)'), null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(1500); await snap('slip-tut'); await note('slip'); log.push('[slip] ' + await p.evaluate(() => document.querySelector('.slip').innerText.replace(/\n+/g, ' | '))); break; }
     if (st.mode === 'read'){ await p.waitForTimeout(500); await note('tut-read'); await snap('tut-read'); const m = await p.$('#callout [data-more]'); const r = await m.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(700); continue; }
-    if (st.mode === 'claim'){ await p.waitForTimeout(900); await note('tut-claim'); await snap('tut-claim'); const pung = await p.isVisible('#actions .call.k-pung'); if (pung) await measure('pung'); const m = await p.$('#actions .call'); const r = await m.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(900); if (pung) await report('pung'); continue; }
+    if (st.mode === 'claim'){ await p.waitForTimeout(900); await note('tut-claim'); await snap('tut-claim'); const pung = await p.isVisible('#actions .call.k-pung'); if (pung){ await checkOutline('rack', [31,31]); await measure('pung'); } const m = await p.$('#actions .call'); const r = await m.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(900); if (pung) await report('pung'); continue; }
     if (st.mode === 'discard'){ await p.waitForTimeout(900); await note('tut-turn'); await snap('tut-turn');
       const w = await p.$('#actions .call.k-win'); if (w){ const r = await w.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(900); continue; }
       const t = await p.evaluate(() => { const S = TW_state(); return S.players[0].hand.find(h => h.id === S.ui.only).t; }); await tapHand(t); continue; }

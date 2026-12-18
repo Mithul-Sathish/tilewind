@@ -64,7 +64,7 @@ function canvasTex(w, h, draw, srgb = true){
   t.wrapS = t.wrapT = T3.RepeatWrapping; t.anisotropy = aniso(); return t;
 }
 /* sharp textures at a slant cost many reads a pixel: the Low look keeps them for the tile faces only */
-const aniso = (face) => tier === 0 && !face ? 1 : renderer.capabilities.getMaxAnisotropy(); // the tile faces always get the sharpest filtering: they are small on screen, so it costs little, and their strokes are thin
+const aniso = face => tier ? renderer.capabilities.getMaxAnisotropy() : face ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : 1;
 /* a sine from a table, for the textures made while the game loads (Math.sin a million times was most of the load) */
 const SINT = new Float32Array(4096); for (let i = 0; i < 4096; i++) SINT[i] = Math.sin(i / 4096 * Math.PI * 2);
 const fsin = a => SINT[(a * 651.8986469 | 0) & 4095];
@@ -283,6 +283,18 @@ const LITE = new Map();
 function liteOf(m){
   if (!m || !m.isMeshStandardMaterial) return m;
   let l = LITE.get(m); if (l) return l;
+  // The printed face already has its final ink and paper colors. On Low, sample it
+  // directly so a bright overhead lamp can't wash out tiny circles or numbers.
+  if (m.map === atlasTex){
+    l = new T3.MeshBasicMaterial({ map: atlasTex, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    l.userData.k = 1;
+    l.onBeforeCompile = (sh, r) => {
+      m.onBeforeCompile(sh, r); // apply the atlas offsets to instanced tiles
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -.6);');
+    };
+    l.customProgramCacheKey = () => m.customProgramCacheKey() + 'Ink';
+    LITE.set(m, l); return l;
+  }
   const metal = m.metalness > .5, gloss = metal || m.roughness < .6 || (m.userData.cc != null ? m.userData.cc : m.clearcoat) > 0;
   const o = { map: m.map, transparent: m.transparent, opacity: m.opacity, side: m.side, depthWrite: m.depthWrite, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity, bumpMap: m.bumpMap, bumpScale: m.bumpScale };
   if (gloss){ const sh = Math.max(8, Math.min(90, 2 / Math.pow(Math.max(.2, m.roughness), 4) - 2)); l = new T3.MeshPhongMaterial(Object.assign(o, { shininess: sh, specular: metal ? m.color.clone().multiplyScalar(.75) : new T3.Color(.05, .05, .05).multiplyScalar(1 + (m.userData.cc != null ? m.userData.cc : m.clearcoat) * 1.5) })); }
@@ -293,11 +305,8 @@ function liteOf(m){
   // the soft light the room's reflections gave each surface comes back as plain ambient light, in the same measure as each surface took it
   const amb = { value: m.userData.ambK != null ? m.userData.ambK : m.envMapIntensity != null ? m.envMapIntensity : 1 };
   const prev = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, key = (prev ? m.customProgramCacheKey() : '') + 'L';
-  const face = m.map && m.map === atlasTex;
-  if (face){ l.bumpMap = null; } // on the Low look the carving only drew dark outlines round thin strokes: the ink stays solid without it
   l.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    if (face) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n\tdiffuseColor *= texture2D( map, vMapUv, -.6 );\n#endif'); // a sharper level of the faces: a small far tile keeps its ink instead of fading to ivory
     sh.uniforms.uAmbK = amb;
     sh.fragmentShader = 'uniform float uAmbK;\n' + sh.fragmentShader.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );', 'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor ) * uAmbK;');
   };
@@ -640,6 +649,10 @@ function fillBatch(B, list){
   const mA = B.body.instanceMatrix.array, fA = B.aFace.array, sA = B.sh && B.sh.instanceMatrix.array;
   let k = 0, j = 0;
   for (const o of list){
+    // During a lesson or wash most tiles overlap under the cloth. The table is drawn
+    // after them, so depth testing alone cannot skip that work. One unit encloses
+    // a tile at any angle. Keep the tween alive until the tile comes back into view.
+    if (B === mainB && (o.pos.y + o.sc <= 0 || (o.zone === 'pile' && o.pos.y <= Y_UNDER))) continue;
     if (sA && o.shadow.visible){ sA.set(o.shadow.matrixWorld.elements, j * 16); j++; }
     if (!o.g.visible) continue;
     mA.set(o.g.matrixWorld.elements, k * 16);
@@ -1166,7 +1179,7 @@ function frame(now){
       if (mid > (fps30 || !busy ? 40 : 21)){
         // Below 15 fps, a cap alone cannot help. Give a struggling Low
         // device the smaller moving table in the current deal or claim.
-        if (tier === 0 && mid > 66 && tableScale > .76){
+        if (tier === 0 && mid > 66 && (roomOn || tableScale > .76)){
           fps30 = true; window.TW_fps30 = true; setRoom(false); setTableScale(.75); perfSave();
         } else stepDown();
         qHold = now + 700;
@@ -1307,7 +1320,9 @@ function drawTableSmall(sc, cut){
   renderer.render(scene, cam);
   renderer.setScissorTest(false);
   renderer.copyFramebufferToTexture(tmpV2.set(0, 0, 0), lowTex);
-  renderer.setViewport(0, 0, W, H); renderer.render(lowScene, lowCam);
+  renderer.setViewport(0, 0, W, H);
+  renderer.setScissor(0, H - cut, W, cut); renderer.setScissorTest(true);
+  renderer.render(lowScene, lowCam); renderer.setScissorTest(false);
 }
 /* the room round the table (floor, rug, paper screens): the largest thing drawn after the cloth. The last-but-one step down puts it out */
 function frameRoom(){
@@ -1691,7 +1706,7 @@ function sync(){
   const ld = S.lastDiscard ? S.lastDiscard.id : null, dt = typeof deadType === 'function' ? deadType() : null, seen = new Set();
   if (dt != null) for (const p of S.players){ for (const d of p.discards) if (d.t === dt) seen.add(d.id); for (const m of p.melds) m.tiles.forEach((x, i) => { if (x.t === dt && !(m.concealed && m.type === 'kong' && (i === 0 || i === 3))) seen.add(x.id); }); }
   for (const o of tiles){
-    const mat = o.id === ld ? (S.ui && S.ui.mode === 'claim' ? M.rim : M.rimSoft) : seen.has(o.id) ? M.rimDead : null;
+    const mat = lesson && LS?.group?.has(o.id) ? M.rim : o.id === ld ? (S.ui && S.ui.mode === 'claim' ? M.rim : M.rimSoft) : seen.has(o.id) ? M.rimDead : null;
     o.rim.visible = !!mat && o.g.visible; if (mat) o.rim.material = mat;
   }
   lastDiscardId = ld; if (S.lastDiscard) lastDiscardFrom = S.lastDiscard.from;
@@ -1723,10 +1738,11 @@ function updateHandFx(){
   }
   tipDot.visible = false;
   for (const h of hand.values()){
-    if (!h.g.visible || !h.tgt || h.set || (drag && drag.moved && drag.id === h.id)) continue; // a set on the rack is not picked, lifted or thrown
+    if (h.set){ h.rim.visible = false; continue; }
+    if (!h.g.visible || !h.tgt || (drag && drag.moved && drag.id === h.id)) continue; // a set on the rack is not picked, lifted or thrown
     const base = h.base || (h.base = {});
     if (!h.tgt._b){ h.tgt._b = { y: h.tgt.y, rx: h.tgt.rx }; }
-    const b = h.tgt._b, pk = ui.mode === 'chowpick' && ui.need && ui.need.has(h.t), sel = S.selected === h.id || pk, hint = S.hintId === h.id, hov = (can || ui.mode === 'chowpick') && (hoverId === h.id || focusId === h.id);
+    const b = h.tgt._b, pk = ui.mode === 'chowpick' && ui.need && ui.need.has(h.t), sel = S.selected === h.id || pk, hint = S.hintId === h.id || !!ui.examples?.includes(h.t), hov = (can || ui.mode === 'chowpick') && (hoverId === h.id || focusId === h.id);
     const y = b.y + (sel ? TL * .35 : hint ? .16 : hov ? .12 : 0), rx = b.rx - (sel ? 10 * DEG : 0); // chosen: up by a third of its height; under the pointer: a little
     if (Math.abs(h.tgt.y - y) > 1e-4 || Math.abs(h.tgt.rx - rx) > 1e-4){ h.tgt.y = y; h.tgt.rx = rx; h.active = true; }
     h.rim.visible = sel || hint; h.rim.material = sel ? M.rim : M.rimSoft;
@@ -2021,7 +2037,6 @@ function renderTileImages(n = 42){
   if (!corner){ renderer.setPixelRatio(oldPR); if (ok) resize(); } else if (ok) invalidate();
   if (tileT >= 42){ const l = LITE.get(tileMat); if (l){ LITE.delete(tileMat); l.dispose(); } tileMat.map.dispose(); tileMat.dispose(); tileMat = null; }
   return false;
-  return false;
 }
 
 /* ---------- start ---------- */
@@ -2066,7 +2081,7 @@ async function init(host){
   room.rug.renderOrder = 2; floor.renderOrder = 3;
   scene.matrixWorldAutoUpdate = false; hscene.matrixWorldAutoUpdate = false; // draw() brings the matrices up to date once, before the batches read them
   performance.mark('tw-build'); await tick(94);
-  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(Math.max(.75, learned.ts)); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (softGL && window.TW_auto) setTableScale(.75); } // drawing in software: the moving table smaller from the start performance.mark('tw-tier');
+  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(Math.max(.75, learned.ts)); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (!tier && window.TW_auto && lowGuess()) setTableScale(.75); } // drawing in software: the moving table smaller from the start performance.mark('tw-tier');
   qHold = performance.now() + 1500;
   window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game' || tier === 0){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
   window.addEventListener('resize', resize);
@@ -2134,12 +2149,15 @@ async function deal(card){
     // Clear the previous hand immediately, but let the player read the opening card before dealing.
     if (card){ await card; if (my !== token) throw ABORT; }
     // the wall comes up, in one wave round the table
-    dealPhase = 1; lastHandKey = null; render(); await pause(rm ? 300 : 860);
+    dealPhase = 1; lastHandKey = null;
+    // Only the 3D tile positions change between deal phases. Refresh the HUD once.
+    if (out) sync(); else render();
+    await pause(rm ? 300 : 860);
     // out in fours to each seat: two stacks go down, four tiles come up in front of that seat; yours rise into the rack
     dealOrder = S.dealt ? S.players[0].hand.map(x => x.id).sort((a, b) => (S.dealt.get(a) || 0) - (S.dealt.get(b) || 0)) : null;
-    dealPhase = 2; render(); await pause(rm ? 300 : 17 * DEAL_GAP * 1000 + 480);
+    dealPhase = 2; sync(); await pause(rm ? 300 : 17 * DEAL_GAP * 1000 + 480);
     // your tiles slide into order
-    dealPhase = 4; render(); await pause(rm ? 100 : 400);
+    dealPhase = 4; sync(); await pause(rm ? 100 : 400);
   } finally {
     if (dealRunning === my){
       dealPhase = 0; dealRunning = false; dealOrder = null;

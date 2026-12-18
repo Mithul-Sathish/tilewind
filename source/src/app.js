@@ -89,11 +89,10 @@ function render(){
   if (!msg && S.turn > 0 && S.lastDiscard && S.lastDiscard.from > 0){ const d = S.players[S.lastDiscard.from].discards.slice(-1)[0]; if (d && d.id === S.lastDiscard.id) msg = `${faceHTML(S.lastDiscard.from, 'idle', 'xs')}${S.players[S.lastDiscard.from].name} threw away ${aName(d.t)} ${tileHTML(d.t)}`; }
   swapFade($('#coach'), msg || '');
   let g = '';
-  if (S.turn !== -1 && S.mode !== 'lesson'){
+  if (S.turn !== -1 && S.mode !== 'lesson' && !V.dealing()){
     if (me.hand.length % 3 === 1) S.waits = myWaits();
     const w = S.waits || [];
-    if (V.dealing()) g = '';
-    else if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near ready">1 tile from winning! You need:</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
+    if (w.length && (me.hand.length % 3 === 1 || S.wasReady)) g = `<span class="near ready">1 tile from winning! You need:</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
     else if (settings.coach === 2 && me.hand.length){ const st = stepsToWin(); if (st > 0 && st < 9) g = `<span class="near dim"><b>${st + 1}</b> tiles from winning</span>`; }
   }
   swapFade($('#ghosts'), g);

@@ -229,7 +229,7 @@ async function playHand(st){
     if (p.isHuman){ haptic(10); readyCheck(); }
     render();
     if (autotest) for (const q of S.players){ if (q.hand.length + 3 * q.melds.length !== 13) (window.TW_bad = window.TW_bad || []).push([q.name, q.hand.length, q.melds.length]); }
-    if (S.mode === 'tut' && p.isHuman && S.wasReady) await tutSay('You\'re 1 tile from winning! The tiles below would finish your hand. The small red number shows how many of that tile could still turn up.', 'ghosts');
+    if (S.mode === 'tut' && p.isHuman && S.wasReady) await tutSay('You need the 6 or 9 of Bamboo to make a run with your 7 and 8. The red numbers show how many copies could still turn up.', 'ghosts', [24, 25]);
     // nothing moves while the tile is in the air; then it is held still long enough to read
     await Promise.race([V.whenLanded(d.id), new Promise(r => setTimeout(r, autotest ? 0 : 650))]);
     let mine = undefined;
@@ -428,12 +428,12 @@ function humanClaim(o, d, from){
     actions = actions.filter(a => a.kind === 'pung'); actions.forEach(a => { a.rec = true; a.sub = (a.sub || []).slice(0, 1); }); // the first hand keeps bonus talk out of the way
     profile.seenBtn = Object.assign(profile.seenBtn || {}, { pung: true, win: true });
     msg = `${who} threw away <em>${aName(d.t)}</em>.`;
-    callout = { at:'actions', text:`${who} threw away a Red Dragon, and you have two! Press <b>Pung</b> to take it and make 3 of a kind.` };
+    callout = { at:'actions', text:`${who} threw away a Red Dragon. You have 2 already. Tap <b>Pung</b> to take it and make a set of 3 matching tiles.` };
     if (!actions.length) return Promise.resolve(null);
   }
   if (lvl !== 'expert') snd('offer');
   haptic(6);
-  return askClaim({ mode:'claim', level:lvl, actions, coach: msg, head, rec, moment: lvl === 'guided', callout }, o, d);
+  return askClaim({ mode:'claim', level:lvl, actions, coach: msg, head, rec, moment: lvl === 'guided', callout, examples: S.mode === 'tut' ? [d.t] : null }, o, d);
 }
 /* the small lines inside a take button: how close it brings you, and any bonus it costs */
 function buttonSub(c, base){
@@ -445,17 +445,17 @@ function buttonSub(c, base){
 }
 /* the first time a button appears, one note says what it does and how to skip it. Shown once per button, ever. */
 const BTN_NOTE = {
-  win: '<b>Win!</b> takes this tile and finishes your hand.', pung: '<b>Pung</b> takes this tile to make 3 of a kind.',
-  kong: '<b>Kong</b> takes this tile to make 4 of a kind.', chow: '<b>Chow</b> takes this tile to make a run. You can only do this with tiles from the player on your left.'
+  win: 'Tap <b>Win!</b> to take this tile and finish your hand.', pung: 'Tap <b>Pung</b> to take this tile and make a set of 3 matching tiles.',
+  kong: 'Tap <b>Kong</b> to make a set of 4 matching tiles and draw an extra tile.', chow: 'Tap <b>Chow</b> to take this tile from the player on your left. It makes a run of 3 numbers in a row in the same suit.'
 };
-const BTN_NOTE_OWN = { win: '<b>Win!</b> finishes your hand with the tile you just drew.', kong: '<b>Kong</b> lays out your 4 matching tiles as a set. Then you draw an extra tile.' };
+const BTN_NOTE_OWN = { win: 'The tile you drew finishes your hand. Tap <b>Win!</b>', kong: 'Tap <b>Kong</b> to make a set of 4 matching tiles. You then draw an extra tile.' };
 function firstButtons(actions, own){
   if (autotest) return null;
   const seen = profile.seenBtn = profile.seenBtn || {}, notes = own ? BTN_NOTE_OWN : BTN_NOTE;
   const fresh = actions.filter(a => notes[a.kind] && !seen[a.kind]);
   if (!fresh.length) return null;
   fresh.forEach(a => seen[a.kind] = true); save();
-  const skip = own ? 'To skip it, just throw away a tile as usual.' : '<b>Pass</b> skips it.';
+  const skip = own ? 'Throw away 1 tile to skip this choice.' : 'Tap <b>Pass</b> to skip this tile.';
   return { at:'actions', text: `${fresh.length > 1 ? 'New buttons!' : 'New button!'} ${fresh.map(a => notes[a.kind]).join(' ')} ${skip}` };
 }
 /* a claim prompt; choosing Chow when there is more than one way asks you to touch the tiles you would use */
@@ -519,7 +519,7 @@ function tipWhy(t){
   if (n(t) >= 2) return '';
   if (t >= 27) return '. Nothing matches it';
   const r = t % 9, near = d => r + d >= 0 && r + d <= 8 && n(t + d) > 0;
-  if (!near(-2) && !near(-1) && !near(1) && !near(2)) return '. No tiles near it to make a run';
+  if (!near(-2) && !near(-1) && !near(1) && !near(2)) return '. You have no nearby numbers in its suit';
   if ((r === 0 || r === 8) && !near(r === 0 ? 1 : -1)) return '. A 1 or 9 is hard to fit in a run';
   return '';
 }
@@ -527,7 +527,7 @@ function coachForTurn(so){
   if (so.win) return 'Your hand is finished. Press <em>Win!</em>';
   const cands = analyzeDiscards(0, { defend: S.diff >= 1 });
   S.ui_tip = cands[0] ? cands[0].t : null;
-  if (settings.coach < 2 || !cands[0]) return 'Your turn: throw away one tile.';
+  if (settings.coach < 2 || !cands[0]) return 'Throw away 1 tile to end your turn.';
   if (cands[0].sh === 0) return `Tip: throw away ${tileHTML(cands[0].t)} to be 1 tile from winning.`;
   return `Tip: throw away ${tileHTML(cands[0].t)}${tipWhy(cands[0].t)}.`;
 }
@@ -609,27 +609,27 @@ async function settled(max = 6000){
     await new Promise(r => setTimeout(r, 120));
   }
 }
-function tutSay(text, at){
+function tutSay(text, at, examples){
   return new Promise((res, rej) => {
     const my = token;
-    S.ui = { mode:'read', actions:[], coach:'', resolve: () => { S.ui = {}; S.callout = null; if (my !== token) rej(ABORT); else res(); } };
+    S.ui = { mode:'read', examples, actions:[], coach:'', resolve: () => { S.ui = {}; S.callout = null; if (my !== token) rej(ABORT); else res(); } };
     S.callout = { text, at, more:true }; render();
   });
 }
 async function tutIntro(){
   if (S.tutStep) return; S.tutStep = 1;
   await settled();
-  await tutSay('These are your tiles: 13, plus the new tile on the right that you just drew. Remember: you win with 4 sets and 1 pair.', 'rack');
-  await tutSay('Good start! You already have two Chows: 1-2-3 of Characters and 4-5-6 of Dots.', 'rack');
+  await tutSay('You started with 13 tiles and drew the tile on the right. After you draw, throw away 1 tile unless you can win.', 'rack');
+  await tutSay('You need 4 sets and 1 pair to win. Look at the 2 raised sets: 1-2-3 of Characters and 4-5-6 of Dots.', 'rack', [0, 1, 2, 12, 13, 14]);
 }
 /* a wrong tap during a tip is answered inside the same bubble, so the answer can never hide under it */
 function tipSays(text){ if (S && S.callout){ S.callout = Object.assign({}, S.callout, { text }); render(); } else say(text); }
 function tutTurn(so){
   const me = S.players[0];
-  if (so.win) return { callout:{ at:'actions', text:'You drew the 6 of Bamboo, and it finishes your hand! Press <b>Win!</b>' } };
-  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyFn: () => tipSays(`Not that one! Throw away the West Wind (西) the arrow points to: tap it twice, or drag it up.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:w.id, text:'You drew a West Wind. It doesn\'t match any of your tiles, so throw it away: tap it twice, or drag it up.' } }; }
+  if (so.win) return { callout:{ at:'actions', text:'You drew the 6 of Bamboo to finish your last run! You have 4 sets and 1 pair. Tap <b>Win!</b>' } };
+  if (!me.melds.length){ const w = me.hand.find(x => x.t === 29); return { only: w.id, onlyFn: () => tipSays(`Look for 西 on the West Wind under the arrow. Tap it twice to throw it away.`), coach:'Throw away 1 tile to end your turn.', callout:{ at:'tile', id:w.id, text:'The West Wind (西) has no match in your hand. Tap it twice to throw it away.' } }; }
   const n = me.hand.find(x => x.t === 30);
-  return { only: n.id, onlyFn: () => tipSays(`Not that one! Throw away the North Wind (北) the arrow points to.`), coach:'Your turn: throw away one tile.', callout:{ at:'tile', id:n.id, text:'Three Red Dragons: that\'s a finished set! It moves to the end of your rack so everyone can see it. Now throw away the North Wind.' } };
+  return { only: n.id, onlyFn: () => tipSays(`Keep your 2 East Winds as a pair. Tap the North Wind (北) twice to throw it away.`), coach:'Throw away 1 tile to end your turn.', callout:{ at:'tile', id:n.id, text:'Your 3 Red Dragons make a set! You took a tile instead of drawing one. Tap the North Wind (北) twice to throw it away.' } };
 }
 
 /* ---------------- the end of a hand ---------------- */
@@ -854,7 +854,7 @@ function resultSlip(w, parts, x){
   else if (S.mode === 'tut') btns = `<button class="tbtn prime big" data-r="again">Play a real game</button>`;
   else if (toFinal) btns = `<button class="tbtn prime big" data-r="final">See final results</button>`;
   else if (!x.last) btns = `<button class="tbtn prime big" data-r="next">Next hand</button>`;
-  else btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">${S.mode === 'daily' || S.mode === 'weekly' ? 'Play again' : 'Another hand'}</button>`;
+  else btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">${S.mode === 'daily' ? 'Try the same tiles' : S.mode === 'weekly' ? 'Play again' : 'Another hand'}</button>`;
   if (S.mode === 'daily') btns = `<button class="tbtn" data-share>Share card</button>` + btns;
   const tutLine = S.mode === 'tut' && mine ? '<div class="rw"><i>★</i><span>You won your first hand! Next, play a real game against three computer players.</span></div>' : '';
   const near = x.near != null ? x.near : nearMiss(w);
