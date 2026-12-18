@@ -98,6 +98,10 @@ if CMG:
 shell=src('shell.html').replace('/*@FONTS@*/',open('build/fonts.css').read()).replace('/*@FONTS2@*/',open('build/fonts2.css').read()).replace('/*@FONTS3@*/',open('build/fonts3.css').read()).replace('/*@SKIN@*/',src('skin.css'))
 shell=re.sub(r'\{\{ic:(\w+)\}\}',lambda m: icon(m.group(1)),shell)
 three=open('vendor/three.min.js').read()
+# The pinned UMD wrapper starts with a deprecation notice joined by a comma
+# to the factory call. Keep that call an expression and retain the MIT header.
+if three.startswith('console.warn(\'Scripts "build/three.js"') and three.partition('\n')[0].endswith('),'):
+    three='!'+three.partition('\n')[2]
 assert '</script' not in three
 peer=open('vendor/peerjs.min.js').read()
 assert '</script' not in peer

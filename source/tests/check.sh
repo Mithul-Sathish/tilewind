@@ -22,7 +22,7 @@ step build-coolmath-test        env TW_CMG=1 TW_CMG_DEBUG=1 TW_OUT="$CMGDBG" pyt
 step autotest-normal            autotest "$NORMAL"
 step autotest-coolmath          autotest "$CMGDBG"
 step lesson-1366x768            lesson "$NORMAL" lesson-1366 1366 768
-step lesson-800x600-coolmath    lesson "$CMGDBG" lesson-800 800 600
+CHECK_CMG=1 step lesson-800x600-coolmath    lesson "$CMGDBG" lesson-800 800 600
 step newplayer-hand             newplayer "$NORMAL"
 step coolmath-check             timeout 600 node tests/check/cmgcheck.js "$CMG"
 step chromebook-sample          timeout 900 node tests/check/chromebook.js "$NORMAL"

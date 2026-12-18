@@ -54,9 +54,9 @@ The Coolmath version is the same game with these changes:
 - **Credits** (Settings, then Credits) name the people and libraries with their licences, with no links. PeerJS is not listed.
 - **Coolmath's hooks** (`source/src/cmg.js`, only in this version). Each one does nothing if Coolmath's functions are missing.
   - `cmgGameEvent('start')` when the game has loaded.
-  - `cmgGameEvent('start', n)` when a match or a lesson begins, and `cmgGameEvent('replay', n)` when the same match is
-    played again from its result card. `n` counts the matches played since the page opened.
-  - `cmgAdBreak()` before each new hand of a match and when going back to the title screen. The game waits for the ad
+  - `cmgGameEvent('start', n)` when a real match starts or resumes. The lesson and guided hand do not count as matches.
+  - `cmgGameEvent('replay', n)` when the same match is played again from its result card. `n` counts the matches played since the page opened.
+  - `cmgAdBreak()` between hands of a real match and when leaving a real match for the title screen. The lesson and guided hand never request an ad. The game waits for the ad
     to finish. If no ad starts within 2.5 seconds it carries on, and it never waits more than 2 minutes.
   - During an ad (`adBreakStart` to `adBreakComplete` on the document) all sound is paused.
 

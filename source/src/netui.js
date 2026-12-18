@@ -138,7 +138,7 @@ function netResult(m){
   if (win){ V.pushTo(w.pi, big ? 1 : .55); snd(mine ? (big ? 'bigwin' : 'win') : 'otherwin'); haptic(mine ? [20, 60, 20, 60, 40] : 12); }
   const order = m.x.order ? m.x.order.map(o => ({ i: o.i, score: o.score })) : null;
   if (m.x.last && NET.online){ const n = weekEvent({ kind: 'online', place: m.x.place }); const dl = dayPlayed(); m.w.news = (m.w.news || []).concat(n, dl ? [dl] : []); save(); }
-  setTimeout(() => { if (S && S.guest) resultSlip(w, m.parts, { net: true, last: m.x.last, place: m.x.place, order, big, dailyLine: '', fedTs: m.fedTs, near: m.near || '' }).catch(() => {}); }, win ? 520 : 400);
+  (win ? V.winBeat() : sleep(400)).then(() => { if (S && S.guest) return resultSlip(w, m.parts, { net: true, last: m.x.last, place: m.x.place, order, big, dailyLine: '', fedTs: m.fedTs, near: m.near || '' }); }).catch(() => {});
 }
 function netWaiting(names){
   const el = $('#nWait'); if (!el) return;

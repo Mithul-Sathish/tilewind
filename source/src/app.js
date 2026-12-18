@@ -184,7 +184,7 @@ function callStroke(pi, type, ms = 950){
   if (type !== 'win') snd('st-' + type, pi === 0 ? 1 : .45); // your own calls ring out; the others' are quieter
   if (pi > 0 && type !== 'win') react(pi, 'happy', 2000);
   const p = V.seatXY(pi, pi === 0 ? 5 : 6.5), el = document.createElement('div');
-  el.className = 'stroke'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.color = SEAT[pi].bright; el.style.setProperty('--sc', SEAT[pi].bright); el.style.setProperty('--ms', ms + 'ms');
+  el.className = type === 'win' ? 'stroke win-call' : 'stroke'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.color = SEAT[pi].bright; el.style.setProperty('--sc', SEAT[pi].bright); el.style.setProperty('--ms', ms + 'ms');
   // the English word leads, big; the Chinese character is a small stamp beside it
   const word = type === 'win' ? (pi === 0 ? 'You win!' : 'Mahjong!') : type[0].toUpperCase() + type.slice(1) + '!';
   el.innerHTML = `<span class="sw">${word}<b>${GLYPH[type]}</b></span>${type === 'win' && pi === 0 ? '' : `<small>${pi === 0 ? 'You' : S.players[pi].name}${type === 'win' ? ' wins' : ''}</small>`}`;
@@ -381,7 +381,7 @@ function showScreen(name){
   document.body.classList.toggle('athome', name === 'home');
   if (name !== screenNow){ screenNow = name; V.setMode(name); }
 }
-function goHome(keepTable){ if (!keepTable && NET.active()) NET.leave(); token++; S = null; LS = null; $('#lesson').hidden = true; document.body.classList.remove('inlesson', 'picking'); hideInfo(); tenseNow = -1; setTension(0); closeOverlay(); [...$('#strokes').children].forEach(c => leave(c, 200)); document.body.classList.remove('moment', 'acting'); renderHome(); showScreen('home'); }
+function goHome(keepTable){ handCard.cancel?.(); if (!keepTable && NET.active()) NET.leave(); token++; S = null; LS = null; $('#lesson').hidden = true; document.body.classList.remove('inlesson', 'picking'); hideInfo(); tenseNow = -1; setTension(0); closeOverlay(); [...$('#strokes').children].forEach(c => leave(c, 200)); document.body.classList.remove('moment', 'acting'); renderHome(); showScreen('home'); }
 
 const LENGTHS = [[1, 'One hand', 'One hand'], [4, 'Four hands', 'Four hands'], [16, 'Sixteen hands', 'Sixteen hands, a full game']];
 /* the title screen: the name, one big Play, three small round buttons, and sound in the corner */

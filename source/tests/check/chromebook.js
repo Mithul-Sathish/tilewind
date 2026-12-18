@@ -21,9 +21,17 @@ const pct = (a, q) => a.length ? Math.round(a[Math.min(a.length - 1, Math.floor(
     const raw = (await p.evaluate(() => TW_api.V.prof.stop())).map(f => f.raw).filter(x => x > 0 && x < 3000).sort((a, b) => a - b);
     return `${raw.length} frames, p50 ${pct(raw, .5)} ms, p95 ${pct(raw, .95)} ms`; };
   await p.waitForTimeout(1500);
-  const title = await phase(5000), deal = await phase(8000, () => p.evaluate(() => TW_api.startGame('play')));
+  const title = await phase(5000);
+  const card = await phase(1500, () => p.evaluate(() => TW_api.startGame('play')));
+  const opening = await p.evaluate(() => ({
+    text: document.querySelector('#handcard h3')?.textContent,
+    early: [...TW_V.hand.values()].some(h => h.g.visible) || TW_V.tiles.some(t => t.zone === 'wall' && t.g.visible)
+  }));
+  if (opening.text !== 'Hand 1 of 4' || opening.early) throw new Error('Expected opening card before the deal');
+  const deal = await phase(8000, () => p.click('#handcard button'));
+  await p.waitForFunction(() => !TW_api.V.dealing() && TW_state().players[0].hand.some(t => TW_api.V.handXY(t.id)), null, { timeout: 30000 });
   const q = await p.evaluate(() => `look ${['Low', 'Mid', 'High'][TW_quality]}, canvas ${TW_V.renderer.domElement.width}x${TW_V.renderer.domElement.height}, moving table x${window.TW_tableScale || 1}, room ${window.TW_room === false ? 'off' : 'on'}, ${window.TW_fps30 ? '30' : '60'} fps cap`);
-  console.log(`  ready in ${ready} s | title: ${title} | deal: ${deal}\n  ${q}`);
+  console.log(`  ready in ${ready} s | title: ${title} | card: ${card} | deal: ${deal}\n  ${q}`);
   if (errs.length) console.log('  FAIL page errors: ' + errs.slice(0, 3).join(' | '));
   await b.close(); process.exit(errs.length ? 1 : 0);
 })().catch(e => { console.log('  FAIL ' + e.message.split('\n')[0]); process.exit(1); });

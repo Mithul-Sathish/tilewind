@@ -197,13 +197,15 @@ async function runLesson(){
         const west = me.hand.find(x => x.t === 29);
         const v = await waitHuman({ mode: 'discard', actions: [], coach: '', only: west.id, onlyFn: () => lessonStatus('Not that one. Throw away the West Wind (西): tap it twice, or drag it up.') });
         const x = removeById(me, v.id); me.drawnId = null; me.discards.push(x); S.lastDiscard = { id: x.id, from: 0 };
+        // The 9 of Dots now belongs to the hand. Close the gap without undoing a manual sort.
+        S.order = handOrder().ids; S.selected = null;
         LS.def.allow = { arrange: true }; render(); await V.whenLanded(x.id);
         lessonStatus('Well done! You drew one and threw one, so you still have 13 tiles.', true);
       } });
     /* 9. taking a tile someone else throws away */
     await lessonStep({ n: 9, seats: [3], title: 'Taking a thrown tile', text: 'If another player throws away a tile you need, you can take it to finish a set. Buttons show up when you can. Press Pass to skip it.',
       task: 'Watch Mei the Crane, the player on your left.', allow: { arrange: true },
-      enter(){ this.go(); },
+      enter(){ me.discards = []; this.go(); },
       async go(){
         const my = token, alive = () => LS && LS.def.n === 9 && token === my;
         await pause(1100); if (!alive()) return;
@@ -216,6 +218,7 @@ async function runLesson(){
           if (act && act.type === 'chow'){ makeMeld(0, { type: 'chow', start: act.start }, d); S.players[3].discards.pop(); S.lastDiscard = null; S.newest = null; snd('chow'); callStroke(0, 'chow'); render(); break; }
           lessonStatus('This time, take it: press Chow.'); await pause(1200); if (!alive()) return;
         }
+        await V.whenLanded(d.id); if (!alive()) return;
         lessonStatus('Nice Chow! It moves to the end of your rack so everyone can see it. You can take a Chow only from the player on your left (here, Mei). A Pung, a Kong or a win can come from anyone.', true);
       } });
     /* 10. winning, and what a win is worth */
@@ -239,6 +242,7 @@ async function runLesson(){
           if (act && act.type === 'ron'){ S.players[1].discards.pop(); me.hand.push(d); S.order = sortTiles(me.hand.slice()).map(x => x.id); S.lastDiscard = null; S.newest = null; callStroke(0, 'win'); snd('win'); render(); break; }
           lessonStatus('Don\'t pass this time: that tile wins the game!'); await pause(1200); if (!alive()) return;
         }
+        await V.whenLanded(d.id); if (!alive()) return;
         lessonStatus('You win! A win is worth 10 points, and each bonus doubles it. Three of the same Dragon is a bonus, so this hand is worth more.', true);
       } });
     endLesson(false);

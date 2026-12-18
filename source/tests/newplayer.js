@@ -20,15 +20,26 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
   const tPlay = Date.now();
   const since = () => ((Date.now() - tPlay) / 1000).toFixed(1);
   const notes = [`ready ${tReady}s after load`];
-  let shot = 1, lastShot = 0, throws = 0, firstThrow = null, prompts = 0;
+  let completed = false, shot = 1, lastShot = 0, throws = 0, firstThrow = null, prompts = 0;
   for (let k = 0; k < 900; k++){
     const st = await p.evaluate(() => { const S = TW_state(); const sl = document.querySelector('.slip'); const co = document.querySelector('#callout:not([hidden]) p'); const coach = document.querySelector('#coach'); const lesson = document.querySelector('#lesson:not([hidden])');
-      return { slip: !!sl, mode: S && S.ui && S.ui.mode, callout: co ? co.textContent : '', coach: coach ? coach.textContent.trim() : '', lesson: lesson ? lesson.textContent.trim().slice(0, 140) : '', hand: S ? S.handNo : -1, over: !S }; });
+      return { slip: !!sl, mode: S && S.ui && S.ui.mode, callout: co ? co.textContent : '', coach: coach ? coach.textContent.trim() : '', lesson: lesson ? lesson.textContent.trim().slice(0, 140) : '', hand: S ? S.handNo : -1, over: !S, guided: S?.mode === "tut" }; });
     const el = (Date.now() - tPlay) / 1000;
     if (el - lastShot >= (el < 70 ? 6 : 30)){ lastShot = el; await p.screenshot({ path: `${OUT}/${String(shot++).padStart(2, '0')}-t${Math.round(el)}.png` }); notes.push(`t=${Math.round(el)}s mode=${st.mode} callout="${st.callout}" coach="${st.coach}" lesson="${st.lesson}"`); }
-    if (st.slip){ await p.waitForTimeout(4000); await p.screenshot({ path: `${OUT}/slip-${st.hand}.png` }); notes.push(`hand ${st.hand} ended at ${since()}s`);
+    if (st.slip){
+      await p.waitForTimeout(4000); await p.screenshot({ path: `${OUT}/slip-${st.guided ? "guided" : st.hand}.png` }); notes.push(`hand ${st.hand} ended at ${since()}s`);
       const nx = await p.$('.slip .prime') || await p.$('.slip [data-kind]'); if (!nx) break; const r = await nx.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(1500);
-      if (st.hand >= +(process.env.HANDS || 1) - 1) break; continue; }
+      if (!st.guided && st.hand >= +(process.env.HANDS || 1) - 1){ completed = true; break; }
+      continue;
+    }
+    if (await p.isVisible('#handcard button')){
+      await p.screenshot({ path: OUT + '/first-card.png' });
+      // A slow screenshot can outlast the timer that starts the deal automatically.
+      const deal = await p.locator('#handcard button').boundingBox();
+      if (deal) await tap(deal.x + deal.width / 2, deal.y + deal.height / 2);
+      await p.waitForSelector('#handcard', { state: 'hidden' });
+      continue;
+    }
     { const q = await p.$('.first .prime'); if (q){ const r = await q.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); notes.push('answered: ' + (await q.innerText()).split('\n')[0]); await p.waitForTimeout(1200); continue; } }
     if (st.mode === 'read'){ const c = await p.$('#callout [data-more]'); if (c){ const r = await c.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); prompts++; } await p.waitForTimeout(400); continue; }
     if (st.mode === 'chowpick'){ prompts++; await p.waitForTimeout(900); const c = await p.$('#actions .call.k-chow'); if (c){ const r = await c.boundingBox(); if (r) await tap(r.x + r.width / 2, r.y + r.height / 2); } await p.waitForTimeout(500); continue; }
@@ -44,6 +55,7 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
     }
     await p.waitForTimeout(500);
   }
+  if (!completed) throw new Error('First real hand did not finish');
   notes.push(`first throw at ${firstThrow}s after Play; ${throws} throws; ${prompts} prompts; errors: ${errs.join(' | ') || 'none'}`);
   fs.writeFileSync(OUT + '/notes.txt', notes.join('\n'));
   console.log(notes.join('\n'));

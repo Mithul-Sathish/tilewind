@@ -2,8 +2,8 @@
 /* =========================================================
    COOLMATH GAMES. Only in the Coolmath build (TW_CMG=1 python3 build.py). The site's hooks, each one guarded:
    when the site's functions are missing (any other page, a test) every call here does nothing.
-   - cmgGameEvent('start') once the game is up; ('start', n) when match or lesson n begins; ('replay', n) when a match is played again
-   - cmgAdBreak() between hands and on the way back to the title, waited for before the next deal
+   - cmgGameEvent('start') once the game is up; ('start', n) when real match n begins; ('replay', n) when a match is played again
+   - cmgAdBreak() between real hands and on the way back from a match, waited for before the next deal
    - the document events adBreakStart / adBreakComplete pause and mute the game, then bring it back
    ========================================================= */
 const CMG = (() => {
@@ -35,15 +35,29 @@ const CMG = (() => {
   return { event: (...a) => call('cmgGameEvent', ...a), adBreak, get inAd(){ return inAd; } };
 })();
 {
-  let matchNo = 0, lastMode = null;
-  const startGame0 = startGame, playOrResume0 = playOrResume, goHome0 = goHome, deal0 = V.deal, startLesson0 = startLesson;
-  startLesson = function(){ if (!autotest){ CMG.event('start', ++matchNo); lastMode = 'lesson'; } return startLesson0.apply(this, arguments); }; // a new player's first level
-  // the same kind of match started again from the result slip of the one before is that match played again
-  startGame = function(mode = 'play'){
-    if (!autotest){ if (S && S.turn === -1 && matchNo && mode === lastMode) CMG.event('replay', matchNo); else CMG.event('start', ++matchNo); lastMode = mode; }
-    return startGame0.apply(this, arguments);
+  let matchNo = 0;
+  const isMatch = mode => ['play', 'daily', 'weekly'].includes(mode);
+  const newMatch0 = newMatch, goHome0 = goHome, deal0 = V.deal;
+  // Count the actual match, including a resume, after the player chooses how much help to get.
+  newMatch = function(opts = {}){
+    const previous = S;
+    newMatch0.apply(this, arguments);
+    if (autotest || !isMatch(S.mode)) return;
+    if (matchNo && previous && previous.turn === -1 && previous.mode === S.mode) CMG.event('replay', matchNo);
+    else CMG.event('start', ++matchNo);
   };
-  playOrResume = function(){ if (!autotest && peekResume()){ CMG.event('start', ++matchNo); lastMode = 'play'; } return playOrResume0.apply(this, arguments); };
-  goHome = function(){ const r = goHome0.apply(this, arguments); if (matchNo) CMG.adBreak(); return r; };
-  V.deal = async function(){ if (S && S.handNo > 0 && S.mode !== 'tut' && S.mode !== 'lesson') await CMG.adBreak(); return deal0.apply(this, arguments); };
+  goHome = function(){
+    const leavingMatch = S && isMatch(S.mode);
+    const result = goHome0.apply(this, arguments);
+    if (leavingMatch) CMG.adBreak();
+    return result;
+  };
+  V.deal = async function(){
+    if (S && isMatch(S.mode) && S.handNo > 0){
+      const match = S;
+      await CMG.adBreak();
+      if (S !== match) throw ABORT;
+    }
+    return deal0.apply(this, arguments);
+  };
 }

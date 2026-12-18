@@ -163,15 +163,15 @@ async function buildAtlas(){
   g.filter = 'saturate(1.25) contrast(1.06)'; g.drawImage(img, 0, 0); g.filter = 'none';
   atlasBase = document.createElement('canvas'); atlasBase.width = AW; atlasBase.height = AH; atlasBase.getContext('2d').drawImage(c, 0, 0);
   atlasTex = new T3.CanvasTexture(c); atlasTex.colorSpace = T3.SRGBColorSpace; atlasTex.anisotropy = aniso(true);
-  bumpSmall = small; bumpTex = new T3.CanvasTexture(makeBump(c)); bumpTex.anisotropy = atlasTex.anisotropy;
+  bumpSmall = small; bumpTex = new T3.CanvasTexture(document.createElement('canvas')); bumpTex.anisotropy = atlasTex.anisotropy;
   window.TW_atlas = c;
   // the helper marks, drawn once as SVG so the numerals are proper lining figures in the house serif
   const cells = [];
   for (let t = 0; t < 31; t++){
     const x = (t % COLS) * CW, y = Math.floor(t / COLS) * CH, txt = t < 27 ? String(t % 9 + 1) : 'ESWN'[t - 27];
-    const col = t < 27 ? ['#A3221B', '#1B3566', '#185E31'][Math.floor(t / 9)] : '#1A1A1A';
+    const col = t < 27 ? ['#600F0D', '#09193A', '#05351E'][Math.floor(t / 9)] : '#101010';
     // in the band the picture leaves free at the top (see composeAtlas), so it never touches a dot or a stick
-    cells.push(`<text x="${x + CW * .05}" y="${y + CH * .158}" text-anchor="start" fill="${col}" font-family="TWserif" font-weight="700" font-size="${CW * (t < 27 ? .27 : .24)}">${txt}</text>`);
+    cells.push(`<text x="${x + CW * .05}" y="${y + CH * .18}" fill="${col}" stroke="${col}" stroke-width="${CW * .012}" stroke-linejoin="round" font-family="TWserif" font-weight="700" font-size="${CW * (t < 27 ? .31 : .29)}">${txt}</text>`);
   }
   helperImg = new Image();
   helperImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${AW}" height="${AH}" viewBox="0 0 ${AW} ${AH}"><style>${FONT_CSS} text{font-variant-numeric:lining-nums;font-feature-settings:"lnum"}</style>${cells.join('')}</svg>`);
@@ -198,7 +198,14 @@ function makeBump(c, into){
 }
 /* with the helper numbers on, each suit and wind picture is drawn a fifth smaller, at the bottom of its face, and the number
    sits in the band left free above it: the number never touches a dot, a stick or a sign */
-const HB = .2; let ivoryPx = null, bumpArt = false;
+const HB = .2; let ivoryPx = null, bumpArt = null;
+function syncBump(){
+  // Low never samples the carving map. Defer its readback and blur until
+  // a richer tier is requested, including when helpers change mid-game.
+  const art = !!(helpersOn && helperImg);
+  if (!tier || art === bumpArt) return;
+  makeBump(atlasTex.image, bumpTex.image); bumpTex.needsUpdate = true; bumpArt = art;
+}
 function composeAtlas(on){
   const c = window.TW_atlas; if (!c || !atlasBase) return;
   const g = c.getContext('2d'); g.save(); g.filter = 'none'; g.drawImage(atlasBase, 0, 0);
@@ -213,7 +220,7 @@ function composeAtlas(on){
     g.drawImage(helperImg, 0, 0);
   }
   g.restore();
-  if (atlasTex){ atlasTex.needsUpdate = true; if (bumpTex && bumpTex.image && art !== bumpArt){ bumpArt = art; makeBump(c, bumpTex.image); bumpTex.needsUpdate = true; } }
+  atlasTex.needsUpdate = true; syncBump();
   wake();
 }
 function setHelpers(on){ on = !!on; if (on === helpersOn && atlasBase) return; helpersOn = on; composeAtlas(on); }
@@ -235,7 +242,8 @@ function makeMaterials(){
   M.ivory = new T3.MeshPhysicalMaterial({ color: 0xEFE6D2, roughness: .42, clearcoat: .38, clearcoatRoughness: .26, envMapIntensity: .6, specularIntensity: .55, sheen: .35, sheenColor: new T3.Color(0xE8B98A), sheenRoughness: .5 });
   M.jade = new T3.MeshPhysicalMaterial({ color: 0x1d4734, roughness: .36, clearcoat: .9, clearcoatRoughness: .2, envMapIntensity: .35 });
   M.seam = new T3.MeshStandardMaterial({ color: 0x1a1d18, roughness: .85 });
-  M.face = new T3.MeshPhysicalMaterial({ color: 0xffffff, map: atlasTex, bumpMap: bumpTex, bumpScale: 2.2, roughness: .35, clearcoat: .5, clearcoatRoughness: .3, envMapIntensity: .55, specularIntensity: .55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  // Matte ink keeps the lamp out of the picture when a tile tilts up. The rounded ivory edges stay glossy.
+  M.face = new T3.MeshPhysicalMaterial({ color: 0xffffff, map: atlasTex, bumpMap: bumpTex, bumpScale: 2.2, roughness: 1, envMapIntensity: .55, specularIntensity: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   M.rim = new T3.MeshBasicMaterial({ color: 0xD9AE55, side: T3.BackSide });
   M.rimSoft = new T3.MeshBasicMaterial({ color: 0xC9A24A, side: T3.BackSide, transparent: true, opacity: .75 });
   M.rimDead = new T3.MeshBasicMaterial({ color: 0x9CC4DA, side: T3.BackSide, transparent: true, opacity: .85 });
@@ -262,7 +270,6 @@ function richMaps(){
   const sc = scratchTex(); sc.repeat.set(3, 3);
   for (const m of [M.ivory, M.jade]){ m.roughnessMap = sc; m.clearcoatRoughnessMap = sc; m.needsUpdate = true; }
   M.brass.roughnessMap = sc; M.brass.needsUpdate = true;
-  for (const [src, m] of INST) if (src === M.ivory){ m.roughnessMap = sc; m.clearcoatRoughnessMap = sc; m.needsUpdate = true; }
   const fn = feltNormal(); fn.repeat.set(7, 7); M.felt.normalMap = fn; M.felt.needsUpdate = true;
 }
 const BODY_MATS = () => [M.ivory, M.jade, M.seam];
@@ -331,7 +338,7 @@ function roomEnv(){
 }
 
 /* ---------- scenes ---------- */
-const seatLines = [], patches = []; let hotMark = null, pointer = null, newRing = null, rackGlow = null, winTray = null, trayW = 0, trayD = [0, 0]; const PATCH_A = .16;
+const seatLines = [], patches = []; let hotMark = null, pointer = null, newRing = null, rackGlow = null; const PATCH_A = .16;
 /* a seat's felt patch covers just the rows its throws fill (one at the start), so the colour sits under that player's tiles */
 function setPatchRows(s, rows){
   const m = patches[s]; if (!m || m.userData.rows === rows) return; m.userData.rows = rows;
@@ -471,9 +478,6 @@ function buildTable(){
     const m = new T3.Mesh(new T3.ShapeGeometry(sh), new T3.MeshBasicMaterial({ color: 0xE9C46E, transparent: true, opacity: 0, depthWrite: false, side: T3.DoubleSide }));
     m.rotation.x = Math.PI / 2; m.position.set(0, .012, 2.45); m.scale.setScalar(1.45); pointer = new T3.Group(); pointer.add(m); pointer.visible = false; pointer.userData.m = m; scene.add(pointer);
   }
-  // a dark glass stage under a winning hand, so it stands clear of the discards beneath it
-  winTray = new T3.Mesh(new T3.ShapeGeometry(rrect(1, 1, .08), 4), new T3.MeshBasicMaterial({ color: 0x080604, transparent: true, opacity: 0, depthWrite: false }));
-  winTray.rotation.x = -Math.PI / 2; winTray.visible = false; scene.add(winTray);
   // a gold ring on the cloth round the newest throw
   {
     const sh = rrect(TW + .62, TL + .62, .26); sh.holes.push(rrect(TW + .16, TL + .16, .1));
@@ -594,12 +598,10 @@ function retype(id, t){
   const h = hand.get(id); if (h){ h.t = t; h.face.geometry = faceGeos[t]; }
 }
 function resetTypes(){ for (let id = 0; id < 144; id++) retype(id, typeOf0(id)); }
-function makeTileMesh(t, own, batched){
+function makeTileMesh(t, batched = false){
   const g = new T3.Group();
-  const mats = own ? [M.ivory.clone(), M.jade, M.seam] : BODY_MATS();
-  const body = new T3.Mesh(bodyGeo, mats); body.castShadow = true; body.receiveShadow = true;
-  const fmat = own ? M.face.clone() : M.face;
-  const face = new T3.Mesh(faceGeos[t], fmat); face.receiveShadow = true;
+  const body = new T3.Mesh(bodyGeo, BODY_MATS()); body.castShadow = true; body.receiveShadow = true;
+  const face = new T3.Mesh(faceGeos[t], M.face); face.receiveShadow = true;
   const rim = new T3.Mesh(rimGeo, M.rim); rim.visible = false; rim.scale.set(1.055, 1.07, 1.045);
   g.rotation.order = 'YXZ';
   if (batched){ // drawn by the batch below. The body and face are kept off the group, so the frame does not work out
@@ -607,60 +609,53 @@ function makeTileMesh(t, own, batched){
     body.visible = face.visible = false; g.add(rim);
     for (const m of [rim, body, face]){ m.updateMatrix(); m.matrixAutoUpdate = false; }
   } else g.add(rim, body, face);
-  return { g, body, face, rim, mats, fmat };
+  return { g, body, face, rim };
 }
 /* ---------- every tile in one draw: the bodies, the faces and the contact shadows each go to the GPU as a single
    instanced draw (three for the bodies' ivory, back and seam), not one draw per tile. 700 draws a frame became 5. ---------- */
-let mainB = null, handB = null; const INST = [];
-function instMat(m, glow){
-  const out = m.clone(), face = !!m.map && m.map === atlasTex;
+let mainB = null, handB = null;
+// The rack uses the same ink and ivory as the table. Selection lifts the tile and adds a rim.
+function instFace(){
+  const out = M.face.clone();
   out.onBeforeCompile = sh => {
-    if (face){ sh.vertexShader = 'attribute vec2 aFace;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv += aFace;\n#endif\n#ifdef USE_BUMPMAP\nvBumpMapUv += aFace;\n#endif'); }
-    if (glow){
-      sh.vertexShader = 'attribute float aGlow;\nvarying float vGlow;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
-      sh.fragmentShader = 'varying float vGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .93, .82) * vGlow;');
-    }
+    sh.vertexShader = 'attribute vec2 aFace;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv += aFace;\n#endif\n#ifdef USE_BUMPMAP\nvBumpMapUv += aFace;\n#endif');
   };
-  const key = 'tw' + (face ? 'f' : '') + (glow ? 'g' : ''); out.customProgramCacheKey = () => key;
-  INST.push([m, out]); return out;
+  out.customProgramCacheKey = () => 'twf';
+  return out;
 }
-function makeBatch(sc, glow, shadows){
+function makeBatch(sc, shadows, geo){
   const N = 144, bg = new T3.BufferGeometry(), fg = faceGeos[0].clone();
-  for (const k of ['position', 'normal', 'uv']) bg.setAttribute(k, bodyGeo.attributes[k]);
-  bg.setIndex(bodyGeo.index); for (const gr of bodyGeo.groups) bg.addGroup(gr.start, gr.count, gr.materialIndex);
-  const bodyMats = [glow ? instMat(M.ivory, true) : M.ivory, M.jade, M.seam], faceMat = instMat(M.face, glow);
-  const body = new T3.InstancedMesh(bg, bodyMats, N), face = new T3.InstancedMesh(fg, faceMat, N);
+  for (const k of ['position', 'normal', 'uv']) bg.setAttribute(k, geo.attributes[k]);
+  bg.setIndex(geo.index); for (const gr of geo.groups) bg.addGroup(gr.start, gr.count, gr.materialIndex);
+  const body = new T3.InstancedMesh(bg, BODY_MATS(), N), face = new T3.InstancedMesh(fg, instFace(), N);
   body.instanceMatrix.setUsage(T3.DynamicDrawUsage); face.instanceMatrix = body.instanceMatrix;
   const aFace = new T3.InstancedBufferAttribute(new Float32Array(N * 2), 2).setUsage(T3.DynamicDrawUsage); fg.setAttribute('aFace', aFace);
-  let aGlow = null;
-  if (glow){ aGlow = new T3.InstancedBufferAttribute(new Float32Array(N), 1).setUsage(T3.DynamicDrawUsage); bg.setAttribute('aGlow', aGlow); fg.setAttribute('aGlow', aGlow); }
   body.castShadow = body.receiveShadow = true; face.receiveShadow = true;
-  const B = { body, face, aFace, aGlow, sh: null };
+  const B = { body, face, aFace, sh: null };
   if (shadows){ B.sh = new T3.InstancedMesh(shadowGeo, M.shadow, N); B.sh.instanceMatrix.setUsage(T3.DynamicDrawUsage); B.sh.renderOrder = 1; }
   for (const m of [body, face, B.sh]) if (m){ m.frustumCulled = false; m.count = 0; sc.add(m); }
   return B;
 }
 function fillBatch(B, list){
-  const mA = B.body.instanceMatrix.array, fA = B.aFace.array, gA = B.aGlow && B.aGlow.array, sA = B.sh && B.sh.instanceMatrix.array;
+  const mA = B.body.instanceMatrix.array, fA = B.aFace.array, sA = B.sh && B.sh.instanceMatrix.array;
   let k = 0, j = 0;
   for (const o of list){
     if (sA && o.shadow.visible){ sA.set(o.shadow.matrixWorld.elements, j * 16); j++; }
     if (!o.g.visible) continue;
     mA.set(o.g.matrixWorld.elements, k * 16);
     const t = o.t; fA[k * 2] = (t % COLS) * CW / AW; fA[k * 2 + 1] = -Math.floor(t / COLS) * CH / AH;
-    if (gA) gA[k] = o.mats[0].emissive ? o.mats[0].emissive.r : 0;
     k++;
   }
-  B.body.count = B.face.count = k; B.body.instanceMatrix.needsUpdate = true; B.aFace.needsUpdate = true; if (gA) B.aGlow.needsUpdate = true;
+  B.body.count = B.face.count = k; B.body.instanceMatrix.needsUpdate = true; B.aFace.needsUpdate = true;
   if (sA){ B.sh.count = j; B.sh.instanceMatrix.needsUpdate = true; }
 }
 function newState(o){
   return Object.assign(o, { pos: new T3.Vector3(), vel: new T3.Vector3(), rot: new T3.Vector3(), rvel: new T3.Vector3(), sc: 1, sv: 0,
-    tgt: null, via: null, wait: 0, active: false, landSnd: null, glow: 0, glowT: 0 });
+    tgt: null, via: null, wait: 0, active: false, landSnd: null });
 }
 function buildTiles(){
   for (let id = 0; id < 144; id++){
-    const t = typeOf(id), m = makeTileMesh(t, false, true);
+    const t = typeOf(id), m = makeTileMesh(t, true);
     m.g.visible = false; scene.add(m.g);
     const sh = new T3.Mesh(shadowGeo, M.shadow); sh.rotation.order = 'YXZ'; sh.visible = false; sh.renderOrder = 1; sh.layers.set(1); scene.add(sh); // placed by the motion code, drawn by the batch
     tiles.push(newState({ id, t, ...m, shadow: sh, where: 'none', xferAt: 0 }));
@@ -668,7 +663,7 @@ function buildTiles(){
 }
 function handTile(id){
   let h = hand.get(id);
-  if (!h){ h = newState({ id, t: typeOf(id), ...makeTileMesh(typeOf(id), true, true) }); h.g.visible = false; hscene.add(h.g); hand.set(id, h); }
+  if (!h){ h = newState({ id, t: typeOf(id), ...makeTileMesh(typeOf(id), true) }); h.g.visible = false; hscene.add(h.g); hand.set(id, h); }
   return h;
 }
 
@@ -858,7 +853,6 @@ function step(o, dt){
     const err = Math.abs(t.x - o.pos.x) + Math.abs(t.y - o.pos.y) + Math.abs(t.z - o.pos.z) + Math.abs(t.rx - o.rot.x) + Math.abs(t.ry - o.rot.y) + Math.abs(t.rz - o.rot.z) + Math.abs(t.sc - o.sc);
     if (err > .001) moving = true; else { o.pos.set(t.x, t.y, t.z); o.rot.set(t.rx, t.ry, t.rz); o.sc = t.sc; if (o.landSnd) landed(o); }
   }
-  if (o.glow !== o.glowT){ o.glow += (o.glowT - o.glow) * Math.min(1, dt * 14); if (Math.abs(o.glow - o.glowT) < .002) o.glow = o.glowT; if (o.mats[0].emissive){ o.mats[0].emissive.setRGB(o.glow, o.glow * .93, o.glow * .82); o.fmat.emissive.setRGB(o.glow, o.glow * .93, o.glow * .82); } moving = true; }
   apply(o);
   if (!moving){ o.active = false; return false; }
   return true;
@@ -871,7 +865,7 @@ function step(o, dt){
 const TFX = { glow: -1, point: -1, g: [0, 0, 0, 0], any: 0, anyT: 0, pulse0: -1e9, pulse: 0, ang: 0, angT: 0, pa: 0, paT: 0 };
 let swell = 0, swellT = 0;
 function setTurnFx(glow, point){
-  if (glow !== TFX.glow){ TFX.glow = glow; if (glow >= 0 && !reduced()) TFX.pulse0 = performance.now(); }
+  if (glow !== TFX.glow){ TFX.glow = glow; if (glow >= 0 && tier > 0 && !reduced()) TFX.pulse0 = performance.now(); }
   TFX.anyT = glow >= 0 ? 1 : 0;
   if (point >= 0){
     const a = point * 90 * DEG; if (TFX.point < 0 || TFX.pa < .02){ TFX.ang = a; } // appears already pointing the right way
@@ -920,11 +914,6 @@ function boardFx(dt, now){
       } else if (hotMark) hotMark.visible = false;
     } else if (hotMark && hotMark.visible){ hotMark.visible = false; busy = true; }
   }
-  // the stage under a winning hand
-  if (winTray){
-    const on = mode === 'game' && S && S.turn === -1 && trayW > 0 ? (window.TW_fast ? 1 : swell) : 0; winTray.visible = on > .01; winTray.material.opacity = .68 * on;
-    if (on){ const d0 = trayD[0] - TL * WIN_SC * .55 - 2.1, d1 = trayD[1] + TL * WIN_SC * .55; /* reaches back far enough to sit behind the raised far row as the camera sees it */ winTray.scale.set(trayW + 1.4, d1 - d0 + 1, 1); winTray.position.set(0, 1.16, (d0 + d1) / 2); }
-  }
   // the ring round the newest throw, once it has come to rest
   if (newRing){
     const ld = game || (S && S.mode === 'lesson') ? S.lastDiscard : null, o = ld && mode === 'game' && S.turn !== -1 ? tiles[ld.id] : null;
@@ -937,17 +926,22 @@ function boardFx(dt, now){
   { const was = swell; swell = ease(swell, swellT, 2.2); if (swell !== was || (swell && !flick)){ spot.intensity = KEY_T * (1 + flick * .22 + swell * .3); if (!flick) spot.color.copy(lampCol).lerp(warmCol, swell * .45); } }
   return busy;
 }
-/* the moment someone wins: the hand comes out face up in the middle of the cloth under a warmer lamp, and the camera
-   leans in on it. The match opens the results once this resolves (about 1.75 s; a tap ends it early). */
-let slipX = 0, slipZ = 0, beatCut = 0;
-function winBeat(){
-  if (!ok || mode !== 'game' || window.TW_fast) return Promise.resolve();
-  swellT = 1; if (!reduced() && pushT){ pushX = 0; pushZ = 2.4; } wake();
-  // the hand is laid out, then held still for a moment; only then may anything cover it. At most 3.2 s in all; a tap ends it
-  const t0 = performance.now(), hold = reduced() ? 600 : 1000, laying = () => tiles.some(o => o.zone === 'reveal' && (o.tw || o.wait > 0));
-  beatCut = 0;
-  const loop = async () => { await pause(120); while (!beatCut && laying() && performance.now() - t0 < 2200) await pause(80); if (!beatCut) await pause(Math.max(hold, 1750 - (performance.now() - t0))); };
-  return loop().finally(() => { for (const o of tiles) if (o.zone === 'reveal' && (o.tw || o.wait > 0)){ o.wait = 0; if (o.tgt) snap(o); } if (!reduced() && pushT){ pushX = slipX; pushZ = 2.4 + slipZ; wake(); } });
+/* Reuse the full-exposure 3D portraits from the score card. A single screen-space
+   tray stays sharp even when the table below it is rendered at reduced resolution. */
+async function winBeat(){
+  if (!ok || mode !== 'game' || window.TW_fast || !S || !S.groups) return;
+  const groups = S.groups.filter(g => g.ids.length);
+  if (!groups.length) return;
+  const stage = document.createElement('div');
+  stage.className = 'win-stage';
+  // The space between sets is a quarter tile. Include it when fitting long hands with Kongs.
+  const units = groups.reduce((n, g) => n + g.ids.length, 0) + (groups.length - 1) * .25;
+  stage.style.setProperty('--units', units);
+  stage.innerHTML = '<div class="win-tray">' + groups.map(g =>
+    '<div>' + g.ids.map(id => tileHTML(typeOf(id), winMark && id === winMark.id ? 'winning' : '')).join('') + '</div>'
+  ).join('') + '</div>';
+  $('#strokes').prepend(stage);
+  try { await pause(1900); } finally { leave(stage); }
 }
 
 /* ---------- camera ---------- */
@@ -970,7 +964,9 @@ function frameBox(aspect){ // in table view a phone zooms onto the four discard 
       for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) for (const c of [-1, 0, 1]){ if (!a && !b && !c) continue; let best = null, bv = -1e9; for (const q of lessonPts){ const v = a * q[0] + b * q[1] * 2 + c * q[2]; if (v > bv){ bv = v; best = q; } } keep.add(best); }
       pts = [...keep];
     }
-    return { pts, fx: .94, top: lessonTop, bot: 10, tilt: portrait ? 9 : 30, cx: true };
+    // The draw wall and the ring around a throw extend beyond the tiles' faces.
+    const ringSpace = portrait && S.players[0].hand.length;
+    return { pts, fx: ringSpace ? .84 : .94, top: lessonTop, bot: 10, tilt: portrait ? 9 : 30, cx: true };
   }
   if (tableView) return portrait ? { pts: box(-7.75, 7.75, -7.75, 7.75), tilt: .5 } : { pts: box(-10.2, 10.2, -10.2, 10.2), fx: .98, tilt: .5 };
   if (portrait) return { pts: box(-playX, playX, -15.6, aspect > .7 ? Math.max(playZ, 14.4) : playZ), tilt: 13, top: 50 }; // a phone: as wide as the played tiles reach; a tablet held upright has room for your plaque above the rack
@@ -984,18 +980,31 @@ function fitCamera(snapNow = true){
   const test = new T3.PerspectiveCamera(28, W / H, 1, 600); test.updateProjectionMatrix();
   const yb0 = b.home ? b.yb : -1 + 2 * (handH + stripH + (b.bot || 0)) / H, yt0 = b.home ? b.yt : 1 - 2 * (b.top || 0) / H, fx = b.fx || 1;
   const pts = b.pts.map(p => new T3.Vector3(p[0], p[1], p[2]));
-  const proj = (R, tx, tz, tilt) => { placeCam(test, R, tx, tz, 0, 0, tilt); let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const p of pts){ tmpV.copy(p).project(test); x0 = Math.min(x0, tmpV.x); x1 = Math.max(x1, tmpV.x); y0 = Math.min(y0, tmpV.y); y1 = Math.max(y1, tmpV.y); } return { x0, x1, y0, y1 }; };
+  // The fit search tries thousands of positions at each tilt. Project its fixed points
+  // directly along the camera's right, up and depth axes instead of rebuilding matrices.
+  const fxCam = test.projectionMatrix.elements[0], fyCam = test.projectionMatrix.elements[5];
   const fit = tilt => {
+    const sin = Math.sin(tilt), cos = Math.cos(tilt);
+    const points = pts.map(p => ({ x: p.x, up: p.y * sin - p.z * cos, along: p.y * cos + p.z * sin }));
+    const proj = (R, tx, tz) => {
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+      for (const p of points){
+        const depth = R + tz * sin - p.along;
+        const x = fxCam * (p.x - tx) / depth, y = fyCam * (p.up + tz * cos) / depth;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      return { x0, x1, y0, y1 };
+    };
     let lo = 8, hi = 500, best = null;
     for (let i = 0; i < 32; i++){
       const R = (lo + hi) / 2;
       // where to look so the points sit in the middle of the space they may use: across, then toward you (both move the picture one way only)
       let tx = 0, tz = 0;
       for (let pass = 0; pass < (b.cx ? 2 : 1); pass++){
-        let a = -40, c = 40; for (let j = 0; j < 22; j++){ const m = (a + c) / 2, r = proj(R, tx, m, tilt); if ((r.y0 + r.y1) / 2 < (yb0 + yt0) / 2) a = m; else c = m; } tz = (a + c) / 2;
-        if (b.cx){ a = -30; c = 30; for (let j = 0; j < 20; j++){ const m = (a + c) / 2, r = proj(R, m, tz, tilt); if ((r.x0 + r.x1) / 2 > 0) a = m; else c = m; } tx = (a + c) / 2; }
+        let a = -40, c = 40; for (let j = 0; j < 22; j++){ const m = (a + c) / 2, r = proj(R, tx, m); if ((r.y0 + r.y1) / 2 < (yb0 + yt0) / 2) a = m; else c = m; } tz = (a + c) / 2;
+        if (b.cx){ a = -30; c = 30; for (let j = 0; j < 20; j++){ const m = (a + c) / 2, r = proj(R, m, tz); if ((r.x0 + r.x1) / 2 > 0) a = m; else c = m; } tx = (a + c) / 2; }
       }
-      const r = proj(R, tx, tz, tilt), ok = r.x0 >= -fx && r.x1 <= fx && r.y0 >= yb0 && r.y1 <= yt0;
+      const r = proj(R, tx, tz), ok = r.x0 >= -fx && r.x1 <= fx && r.y0 >= yb0 && r.y1 <= yt0;
       if (ok){ hi = R; best = { R, tx, tz }; } else lo = R;
     }
     return best || { R: hi, tx: 0, tz: 0 };
@@ -1067,8 +1076,14 @@ function computeHandH(){
 }
 function resize(){
   if (!renderer) return;
+  if (rail) frameRoom();
   W = innerWidth; H = innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, pxCap)); renderer.setSize(W, H, false);
+  // Entering the lesson, changing hands and opening settings all reflow the
+  // rack. Do not reallocate the GPU drawing buffer for a layout-only change.
+  const ratio = Math.min(devicePixelRatio || 1, pxCap);
+  renderer.getSize(tmpV2);
+  if (renderer.getPixelRatio() !== ratio || tmpV2.x !== W || tmpV2.y !== H)
+    renderer.setDrawingBufferSize(W, H, ratio);
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   const oldRows = rows, oldH = handH; computeHandH(); if (rows !== oldRows || !rackBars.length) layoutRack();
   rackGroup.visible = handH > 0; rackLedge.visible = handH > 0; rackLedge.position.z = rows === 1 ? 2.1 : 1.3;
@@ -1112,8 +1127,9 @@ function frame(now){
     busy = true;
   }
   if (!(drag && drag.moved) && (Math.abs(cv.R - ct.R) > .01 || Math.abs(cv.tilt - ct.tilt) > .0005 || Math.abs(cv.tz - ct.tz) > .003 || Math.abs(cv.tx - ct.tx) > .003 || Math.abs(cvV.R) > .01)){
-    const w = reduced() ? 14 : 6.2;
-    for (let i = 0; i < nsp; i++) for (const k of ['R', 'tilt', 'tx', 'tz']){ const a = w * w * (ct[k] - cv[k]) - 2 * w * cvV[k]; cvV[k] += a * ds; cv[k] += cvV[k] * ds; }
+    // A slow frame while the first table loads must not consume the whole pullback from the lesson.
+    const w = reduced() ? 14 : 6.2, cameraStep = Math.min(ds, .08 / nsp);
+    for (let i = 0; i < nsp; i++) for (const k of ['R', 'tilt', 'tx', 'tz']){ const a = w * w * (ct[k] - cv[k]) - 2 * w * cvV[k]; cvV[k] += a * cameraStep; cv[k] += cvV[k] * cameraStep; }
     busy = true;
   } else if (!(drag && drag.moved)){ Object.assign(cv, ct); cvV.R = cvV.tilt = cvV.tx = cvV.tz = 0; }
   { let mv = false; const w = reduced() ? 16 : 7.5; for (const k in look){ const d = lookT[k] - look[k]; if (Math.abs(d) > .0004 || Math.abs(lookV[k]) > .0004){ if (orbit && (k === 'yaw' || k === 'tilt')){ look[k] = lookT[k]; lookV[k] = 0; } else { for (let i = 0; i < nsp; i++){ const a = w * w * (lookT[k] - look[k]) - 2 * w * lookV[k]; lookV[k] += a * ds; look[k] += lookV[k] * ds; } } mv = true; } else { look[k] = lookT[k]; lookV[k] = 0; } } if (mv){ busy = true; labelsDirty = true; } }
@@ -1147,7 +1163,14 @@ function frame(now){
     const sum = qF.reduce((a, b) => a + b, 0);
     if (qF.length >= 30 || (qF.length >= 8 && sum > 450) || (qF.length >= 3 && sum > 1500)){ // very slow frames (a second each) are answered after three, not left alone
       const mid = qF.slice().sort((a, b) => a - b)[qF.length >> 1]; qF = [];
-      if (mid > (fps30 || !busy ? 40 : 21)){ stepDown(); qHold = now + 700; }
+      if (mid > (fps30 || !busy ? 40 : 21)){
+        // Below 15 fps, a cap alone cannot help. Give a struggling Low
+        // device the smaller moving table in the current deal or claim.
+        if (tier === 0 && mid > 66 && tableScale > .76){
+          fps30 = true; window.TW_fps30 = true; setRoom(false); setTableScale(.75); perfSave();
+        } else stepDown();
+        qHold = now + 700;
+      }
     }
   } else if (!judged) qF = [];
   driftOnly = drift && !busy && !needFrame;
@@ -1219,7 +1242,7 @@ function applyTier(keepPx){
     if (l.shadow.map){ l.shadow.map.dispose(); l.shadow.map = null; } if (l.shadow.mapPass){ l.shadow.mapPass.dispose(); l.shadow.mapPass = null; }
   }
   M.shadow.opacity = cast ? .5 : .78;
-  if (cast) richMaps();
+  if (cast){ syncBump(); richMaps(); }
   scene.environment = hscene.environment = cast ? envMap() : null;
   for (const sc of [scene, hscene]) sc.traverse(dress);
   for (const a of ambs) a.intensity = cast ? 0 : a.userData.lo;
@@ -1287,7 +1310,15 @@ function drawTableSmall(sc, cut){
   renderer.setViewport(0, 0, W, H); renderer.render(lowScene, lowCam);
 }
 /* the room round the table (floor, rug, paper screens): the largest thing drawn after the cloth. The last-but-one step down puts it out */
-function setRoom(on){ roomOn = !!on; window.TW_room = roomOn; if (room.rug) room.rug.visible = roomOn; if (floor) floor.visible = roomOn; for (const g of room.groups) g.visible = roomOn; wake(); }
+function frameRoom(){
+  // Only the close-up lesson needs uninterrupted felt. Keep the bright paper screens off the title's top edge.
+  const lesson = mode === 'game' && S && S.mode === 'lesson';
+  rail.visible = !lesson;
+  felt.scale.setScalar(lesson ? 4 : 1);
+  for (const g of room.cups) g.visible = !lesson;
+  for (const g of room.groups) g.visible = roomOn && tier > 0 && mode === 'game' && !lesson;
+}
+function setRoom(on){ roomOn = !!on; window.TW_room = roomOn; if (room.rug) room.rug.visible = roomOn; if (floor) floor.visible = roomOn; frameRoom(); wake(); }
 function setTableScale(v){ tableScale = v; window.TW_tableScale = v; wake(); }
 /* the shaders the title screen never uses (your rack, the plaques and marks of a game) are built while the title waits,
    so starting a lesson or a game does not stall while they are made */
@@ -1297,7 +1328,7 @@ function prewarm(){
   try {
     const t0 = performance.now();
     for (const o of [rackGroup, rackLedge, tipDot, handB.body, handB.face, rackGlow]) if (o) renderer.compile(o, hcam, hscene);
-    for (const o of [...plaques.map(P => P.g), marker && marker.g, dealerDisc, pointer, newRing, winTray, ...patches]) if (o) renderer.compile(o, cam, scene);
+    for (const o of [...plaques.map(P => P.g), marker && marker.g, dealerDisc, pointer, newRing, ...patches]) if (o) renderer.compile(o, cam, scene);
     window.TW_prewarm = Math.round(performance.now() - t0);
   } catch (e){}
 }
@@ -1314,6 +1345,19 @@ function fromHandToMain(h, m){
   tmpE.setFromQuaternion(q, 'YXZ');
   m.pos.copy(p); m.rot.set(tmpE.x, tmpE.y, tmpE.z); m.sc = 1; m.vel.set(0, 0, 0); m.rvel.set(0, 0, 0); m.sv = 0; m.via = null;
   apply(m);
+}
+// Match the table tile's projected centre, size and rotation in the rack camera before flying it into its slot.
+function claimToRack(o, h, target){
+  const p = new T3.Vector3(target.x, target.y, target.z), depth = -p.applyMatrix4(hcam.matrixWorldInverse).z;
+  const scale = o.sc * fMain() * depth / (fHand() * -tmpV.copy(o.pos).applyMatrix4(cam.matrixWorldInverse).z);
+  const ndc = screenOf(cam, o.pos);
+  ndc.z = p.applyMatrix4(hcam.projectionMatrix).z;
+  h.pos.copy(ndc.unproject(hcam));
+  tmpE.setFromQuaternion(relQuat(cam, hcam, o.g.quaternion), 'YXZ');
+  h.rot.set(tmpE.x, tmpE.y, tmpE.z); h.sc = scale;
+  o.g.visible = o.shadow.visible = o.active = false; o.tw = null;
+  h.g.visible = true; apply(h);
+  setTarget(h, target, { keepPos: true, path: 'lift', dur: .55, lift: .65, snd: 'place' });
 }
 function doXfer(o){
   // the tile has gone down into the table; it comes up into the rack from below the screen's edge
@@ -1340,8 +1384,12 @@ function rackOrder(){
 /* the lesson's frame: every tile it shows, the lesson card above them. Within a step it only ever grows, so the camera does not
    move while the player works; with tiles on your rack it also keeps room for the first throws in front of you, Left and Right */
 const LESSON_ROW = DIN + TL * DS / 2;
+function lessonDiscard(seat){
+  // Keep every symbol upright for the learner, with Mei on the left and Bao on the right.
+  return { x: seat === 3 ? -3.4 : seat === 1 ? 3.4 : 0, y: LIE * DS, z: seat ? 1.6 : LESSON_ROW, rx: 0, ry: 0, rz: 0, sc: DS };
+}
 function lessonFrame(want){
-  const L = typeof TW_lesson === 'function' ? TW_lesson() : null, n = L && L.def ? L.def.n : 0, mine = S.players[0].hand.length > 0;
+  const L = LS, n = L && L.def ? L.def.n : 0, mine = S.players[0].hand.length > 0;
   const key = n + ':' + (mine ? 1 : 0), fresh = key !== lessonKey;
   const pts = fresh ? [] : (lessonPts || []).slice(), seen = new Set(pts.map(p => p.join())), add = (x, z, sc, y = LIE * sc, rx = 0) => { // the eight corners of the tile as it lies (tipped toward the camera or not)
     const c = Math.cos(rx), sn = Math.sin(rx);
@@ -1350,11 +1398,19 @@ function lessonFrame(want){
     }
   };
   for (const w of want.values()) if (w.pose && (w.zone === 'lay' || w.zone === 'disc' || w.zone === 'meld' || w.zone === 'flower')) add(w.pose.x, w.pose.z, w.pose.sc, w.pose.y, Math.abs(Math.cos(w.pose.rx)) > .5 ? (Math.cos(w.pose.rx) > 0 ? w.pose.rx : w.pose.rx - Math.PI) : 0);
-  if (mine) for (const pi of [0].concat(L && L.def && L.def.seats || [])){ const sl = discardSlot(0, 1), [x, z] = seatXZ(pi, sl.u, sl.v); add(x, z, sl.s); } // your throws, and those of a player the step will have throw
+  if (mine){
+    const own = lessonDiscard(0); add(own.x, own.z, own.sc);
+    // Reserve both sides before a throw so the camera never recentres on the thrower.
+    if (L && L.def && L.def.seats) for (const seat of [1, 3]){
+      const p = lessonDiscard(seat); add(p.x, p.z, p.sc, p.y + .34); add(p.x, p.z, p.sc);
+    }
+  }
   const card = document.querySelector('#lesson'), body = card && !card.hidden ? card.querySelector('.lbody:not(.leaving)') || card : null, cb = body ? Math.max(0, body.getBoundingClientRect().bottom) : 0; // the step's own card, not the one fading out
   if (fresh){ lessonAt = performance.now(); setTimeout(() => { if (mode === 'game' && S && S.mode === 'lesson') sync(); }, 420); } // look again once the last step's card has gone
   const young = performance.now() - lessonAt < 900;
-  const top = fresh || young ? (cb ? cb + 22 : 0) : cb + 22 > lessonTop + 24 ? cb + 22 : lessonTop; // a card that grows by a line or so does not move the camera
+  // Reserve a second line before a throw. The task text expands when the claim buttons appear.
+  const margin = L?.def.seats && W >= 720 ? 46 : 22;
+  const top = fresh || young ? (cb ? cb + margin : 0) : cb > lessonTop ? cb + 22 : lessonTop;
   if (!pts.length) return;
   const sig = pts.length + ':' + top + ':' + pts.reduce((a, p) => a + p[0] * 3.1 + p[2] * 7.7, 0).toFixed(2);
   lessonKey = key; lessonPts = pts; lessonTop = top;
@@ -1369,7 +1425,7 @@ function lessonFrame(want){
    4       your tiles slide into order
    0       play */
 const hotIds = new Set(); let rackOffT = 0, washT = 0, dealRunning = false, lastHandKey = null, dealPhase = 0, lastDiscardId = null, lastDiscardFrom = null, winMark = null, dealOrder = null;
-const WIN_SC = 1.85, WIN_TILT = 38 * DEG; // the winning hand: nearly twice a tile in the hand row, tipped up toward you
+
 const rimOn = new Set();
 const RMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 const reduced = () => RMQ.matches;
@@ -1410,7 +1466,7 @@ function sync(){
   if (fresh && lastHandKey !== null && dealPhase === 0 && !autotest && S.mode !== 'lesson' && !dealRunning){
     dealPhase = 'wash'; clearTimeout(washT); washT = setTimeout(() => { if (dealPhase === 'wash' && !dealRunning){ dealPhase = 0; lastHandKey = null; sync(); } }, 4000);
   }
-  if (fresh){ lastHandKey = key; pushT = 0; lastMeldKey = new Map(); arrive = new Map(); arriveN = 0; winMark = null; swellT = 0; trayW = 0; }
+  if (fresh){ lastHandKey = key; pushT = 0; lastMeldKey = new Map(); arrive = new Map(); arriveN = 0; winMark = null; swellT = 0; }
   const lesson = S.mode === 'lesson', rm = reduced();
   if (dealPhase === 'wash'){
     for (const o of tiles) want.set(o.id, { where: 'main', zone: 'pile', pose: null, snd: null });
@@ -1439,23 +1495,8 @@ function sync(){
       const drawn = p.hand.find(x => x.id === p.drawnId);
       const dealt = id => { const i = S.dealt && S.dealt.get(id); return i == null ? null : packetOf(i); };
       const dwait = id => { const d = dealt(id); return d && !rm ? d.p * DEAL_GAP + d.q * .012 : 0; };
-      if (winner){
-        trayW = 0;
-        // the winning hand, every set, laid out face up, large, in the middle of the cloth and turned to you, a tile at a time
-        const gs = S.groups.filter(g => g.ids.length), N = gs.reduce((a, g) => a + g.ids.length, 0), two = N > 9;
-        const st = TW * WIN_SC * 1.04, gap = .42, rowsOf = [[], []];
-        let acc = 0; for (const g of gs){ (two && acc >= N / 2 ? rowsOf[1] : rowsOf[0]).push(g); acc += g.ids.length; }
-        let n = 0;
-        rowsOf.forEach((rg, r) => {
-          if (!rg.length) return;
-          const width = rg.reduce((a, g) => a + g.ids.length * st, 0) + gap * (rg.length - 1);
-          const y = two ? (r ? 1.9 : 2.5) : 2.2, z = two ? (r ? 4.1 : 1.3) : 2.8; // raised over the discards, the near row lower so the far one shows
-          let u = -width / 2 + st / 2;
-          for (const g of rg){ for (const id of g.ids){ const hot = winMark && winMark.id === id; want.set(id, { where: 'main', zone: 'reveal', snd: 'place', wait: rm ? 0 : n * .04, pose: { x: u, y: y + (hot ? .3 : 0), z: z - (hot ? .15 : 0), rx: Math.min(WIN_TILT, ct.tilt * .9), ry: 0, rz: 0, sc: WIN_SC } }); /* tipped toward the camera, never past it */ u += st; n++; } u += gap; }
-          trayW = Math.max(trayW, width);
-        });
-        trayD = two ? [1.3, 4.1] : [2.8, 2.8];
-      } else if (pi === 0){
+      // The winner's tiles sink out of play as the lit row appears over the table.
+      if (!winner && pi === 0){
         // your rack, in the order you keep it; tiles not yet placed sit apart on the right
         let ord = rackOrder();
         // the deal brings each tile straight up into its place in your sorted rack, so no sort has to run after it
@@ -1524,7 +1565,9 @@ function sync(){
       p.discards.forEach((d, i) => {
         const sl = discardSlot(i, p.discards.length);
         const lifted = S.ui && S.ui.mode === 'claim' && S.lastDiscard && S.lastDiscard.id === d.id;
-        want.set(d.id, { where: 'main', zone: 'disc', snd: 'place', pose: reach(pose(pi, sl.u, sl.v, LIE * sl.s + (lifted ? .34 : 0), 0, 0, sl.s, d.id), .9) });
+        const landing = lesson ? lessonDiscard(pi) : reach(pose(pi, sl.u, sl.v, LIE * sl.s, 0, 0, sl.s, d.id), .9);
+        if (lifted) landing.y += .34;
+        want.set(d.id, { where: 'main', zone: 'disc', snd: 'place', pose: landing, lessonThrow: lesson && pi !== 0 });
       });
     });
   }
@@ -1538,16 +1581,12 @@ function sync(){
     const fk = S.mode + (lesson ? ':' + (S.players[0].hand.length ? 1 : 0) : '');
     if (fk !== frameKey){ const was = frameKey; frameKey = fk; if (was){ clearTimeout(rackOffT); if (lesson && !S.players[0].hand.length) rackOffT = setTimeout(() => { rackOffT = 0; if (mode === 'game' && S && S.mode === 'lesson') resize(); }, 650); else resize(); } }
   }
-  // the lesson lays loose tiles straight onto the cloth; every other tile waits in the wall around the table
+  // The lesson lays loose tiles on the cloth. All unused tiles stay under it, even in a tall phone frame.
   if (S.lay && dealPhase !== 'wash'){
     // a lesson tile face up is tipped toward the camera, so its dots can be counted and its numerals read; it stands on its near edge
     const lt = Math.min(34 * DEG, ct.tilt + 14 * DEG);
     hotIds.clear(); const drawNow = !S.lastDiscard && S.players[0].drawnId == null && S.players[0].hand.length; // the wall to tap glows until you draw
     for (const L of S.lay){ if (L.wall && drawNow) hotIds.add(L.id); const sc = L.s || 1, tip = L.down || L.wall ? 0 : lt; want.set(L.id, { where: 'main', zone: 'lay', snd: L.snd === undefined ? 'place' : L.snd, pose: { x: L.x, y: LIE * sc + (L.lift || 0) + Math.sin(tip) * TL * sc / 2, z: L.z, rx: L.down ? DOWN : tip, ry: L.ry || 0, rz: 0, sc } }); }
-  }
-  if (lesson && dealPhase !== 'wash'){
-    let k = 0;
-    for (const id of STILL_ORDER){ if (want.has(id)) continue; const st = slotStack(k, 0, 1); want.set(id, { where: 'main', zone: 'wall', pose: wallPose(st.g, st.top ? 1 : 0, id), snd: null }); k++; }
   }
   if (lesson) lessonFrame(want);
   // apply
@@ -1564,21 +1603,13 @@ function sync(){
       if (w.zone === 'pile'){
         // washing: everything goes down into the table where it lies; your rack drops away below the screen
         if (o.where === 'hand' && h && h.g.visible){
-          if (!h.sinking){ h.sinking = true; setTarget(h, Object.assign({}, h.tgt || {}, { x: h.pos.x, y: h.pos.y - RACK_DROP, z: h.pos.z, rx: h.rot.x, ry: h.rot.y, rz: h.rot.z, sc: h.sc }), { keepPos: true, path: 'line', ease: 'in', dur: .22 }); }
+          if (!h.sinking){ h.sinking = true; h.hideAfter = true; setTarget(h, Object.assign({}, h.tgt || {}, { x: h.pos.x, y: h.pos.y - RACK_DROP, z: h.pos.z, rx: h.rot.x, ry: h.rot.y, rz: h.rot.z, sc: h.sc }), { keepPos: true, path: 'line', ease: 'in', dur: .22 }); }
           o.g.visible = true; o.tgt = { x: 0, y: Y_UNDER, z: 10, rx: DOWN, ry: 0, rz: 0, sc: 1 }; snap(o);
         } else if (!o.g.visible || !o.tgt){ o.g.visible = true; o.tgt = { x: 0, y: Y_UNDER, z: 0, rx: DOWN, ry: 0, rz: 0, sc: 1 }; snap(o); }
         else if (o.tgt.y > Y_UNDER + .01){
           setTarget(o, { x: o.pos.x, y: Y_UNDER, z: o.pos.z, rx: o.rot.x, ry: o.rot.y, rz: o.rot.z, sc: o.sc }, { keepPos: true, path: 'sink', wait: rm ? 0 : Math.hypot(o.pos.x, o.pos.z) * .006 });
         }
         o.pendingHand = null; o.where = 'main'; o.zone = 'pile';
-        continue;
-      }
-      if (w.zone === 'reveal' && o.where === 'hand' && h && h.g.visible && !h.sinking){
-        // your winning hand: each tile sinks out of the rack and grows in, face up, in the middle of the cloth, left to right
-        setTarget(h, { x: h.pos.x, y: h.pos.y - RACK_DROP * .6, z: h.pos.z, rx: h.rot.x, ry: h.rot.y, rz: h.rot.z, sc: h.sc }, { keepPos: true, path: 'line', ease: 'in', dur: .2, wait: (w.wait || 0) * .5 }); h.hideAfter = true;
-        o.g.visible = true; o.pendingHand = null; o.pendingMain = null; o.tgt = Object.assign({}, w.pose, { sc: .001 }); snap(o);
-        setTarget(o, Object.assign({}, w.pose), { keepPos: true, path: 'swap', dwell: (w.wait || 0) + .12, snd: w.snd });
-        o.wait = 0; o.where = 'main'; o.zone = 'reveal';
         continue;
       }
       if (o.where === 'hand' && h && h.g.visible && !h.sinking){
@@ -1593,9 +1624,12 @@ function sync(){
         if (h && h.sinking){ h.g.visible = false; h.active = false; h.tgt = null; h.tw = null; h.sinking = false; }
         const was = o.tgt, shown = o.g.visible;
         o.g.visible = !w.hide; o.pendingHand = null;
-        if (!was || !shown){ o.tgt = Object.assign({}, w.pose); snap(o); } // only ever at the very start, under the dark
+        if (w.lessonThrow && o.zone !== 'disc'){
+          o.tgt = { ...w.pose, x: Math.sign(w.pose.x) * 12, y: 1.1 }; snap(o);
+          setTarget(o, w.pose, { path: 'lift', ease: 'out', lift: .38, dur: .56, snd: w.snd });
+        } else if (!was || !shown){ o.tgt = Object.assign({}, w.pose); snap(o); } // only ever at the very start, under the dark
         else if (moved(was, w.pose) || (o.pos.y < -.05 && w.pose.y > 0 && !o.tw)){
-          const path = w.zone === 'reveal' && o.zone !== 'reveal' ? 'swap' : pathOf(o.zone, w.zone);
+          const path = pathOf(o.zone, w.zone);
           const claim = w.zone === 'meld' && o.zone === 'disc'; // a claimed tile turns to its new owner as it lifts, then glides straight over
           setTarget(o, Object.assign({}, w.pose), { path: rm && path !== 'under' && path !== 'sink' && path !== 'swap' ? 'line' : path, snd: w.snd, keepPos: true, wait: w.wait || 0, dwell: w.dwell || 0, ease: w.zone === 'disc' && o.zone === 'hand' ? 'io' : undefined, rEnd: claim ? .3 : undefined, lift: claim ? .4 : undefined, dur: claim ? .42 : undefined });
         }
@@ -1606,7 +1640,9 @@ function sync(){
       if (o.pendingMain){ o.pendingMain = null; o.wait = 0; o.active = false; }
       hh.hideAfter = false; // a tile laid open, then back on the rack (a new deal): it stays
       if (hh.sinking){ hh.sinking = false; hh.g.visible = false; hh.active = false; hh.tgt = null; hh.tw = null; }
-      if (o.where === 'main' && o.g.visible && !o.pendingHand){
+      if (o.where === 'main' && o.g.visible && o.zone === 'disc' && !dealPhase){
+        claimToRack(o, hh, w.pose);
+      } else if (o.where === 'main' && o.g.visible && !o.pendingHand){
         // down into the table where it is; it comes up into the rack from below
         o.pendingHand = w.pose; o.exitBy = performance.now() + 2600;
         const wt = w.wait || (dealPhase || rm ? 0 : Math.min(.3, arrivals++ * .035)); // several at once (a lesson, a resumed hand) come up in a short cascade
@@ -1654,9 +1690,8 @@ function sync(){
   // the newest discard keeps a soft rim until the next one; tiles matching the one you hold up get a cool rim, so dead tiles show
   const ld = S.lastDiscard ? S.lastDiscard.id : null, dt = typeof deadType === 'function' ? deadType() : null, seen = new Set();
   if (dt != null) for (const p of S.players){ for (const d of p.discards) if (d.t === dt) seen.add(d.id); for (const m of p.melds) m.tiles.forEach((x, i) => { if (x.t === dt && !(m.concealed && m.type === 'kong' && (i === 0 || i === 3))) seen.add(x.id); }); }
-  const wid = S.turn === -1 && winMark ? winMark.id : null; // the tile that won the hand keeps a gold edge while it is shown
   for (const o of tiles){
-    const mat = o.id === wid ? M.rim : o.id === ld ? (S.ui && S.ui.mode === 'claim' ? M.rim : M.rimSoft) : seen.has(o.id) ? M.rimDead : null;
+    const mat = o.id === ld ? (S.ui && S.ui.mode === 'claim' ? M.rim : M.rimSoft) : seen.has(o.id) ? M.rimDead : null;
     o.rim.visible = !!mat && o.g.visible; if (mat) o.rim.material = mat;
   }
   lastDiscardId = ld; if (S.lastDiscard) lastDiscardFrom = S.lastDiscard.from;
@@ -1695,7 +1730,6 @@ function updateHandFx(){
     const y = b.y + (sel ? TL * .35 : hint ? .16 : hov ? .12 : 0), rx = b.rx - (sel ? 10 * DEG : 0); // chosen: up by a third of its height; under the pointer: a little
     if (Math.abs(h.tgt.y - y) > 1e-4 || Math.abs(h.tgt.rx - rx) > 1e-4){ h.tgt.y = y; h.tgt.rx = rx; h.active = true; }
     h.rim.visible = sel || hint; h.rim.material = sel ? M.rim : M.rimSoft;
-    const g = sel ? .2 : hov ? .06 : hint ? .05 : 0; if (h.glowT !== g){ h.glowT = g; h.active = true; } // a warm glow on the chosen tile
     if (h.id === tipId){ tipDot.visible = true; tipDot.position.set(h.tgt.x, b.y - Math.cos(LEAN) * STAND + .09, h.tgt.z + .6); }
   }
   wake();
@@ -1745,7 +1779,7 @@ function stillLife(first){
     o.shown = false; o.zone = wall ? 'wall' : 'lay';
   }
   lastHandKey = null; lastDiscardId = null; lastRackIdx = new Map();
-  fixT = 0; turnIT = 0; warmT = 0; swellT = 0; if (!booting) expoT = 1; winMark = null; trayW = 0; setTurnFx(-1, -1); wake();
+  fixT = 0; turnIT = 0; warmT = 0; swellT = 0; if (!booting) expoT = 1; winMark = null; setTurnFx(-1, -1); wake();
 }
 function fixtures(dt){ // plaques sink into the rail, the marker and the dealer's disc are lifted away
   if (Math.abs(fixIn - fixT) < .002){ if (fixIn !== fixT){ fixIn = fixT; } else return false; }
@@ -1905,13 +1939,33 @@ const IMG = [];
 /* the flat tile pictures used in menus and the result slip. Drawn a few at a time in the background, so the
    title screen never stalls; n = 42 finishes them at once (a game is starting) */
 let encoded = 0, tileRush = 0, tileT = 0, tileMat = null;
+function encodeTile(out, t){
+  const done = () => { if (++encoded === 42 && typeof injectTileCSS === 'function') injectTileCSS(); };
+  if (out.toBlob) out.toBlob(bl => { IMG[t] = bl ? URL.createObjectURL(bl) : out.toDataURL('image/png'); done(); }, 'image/png');
+  else { IMG[t] = out.toDataURL('image/png'); done(); }
+}
+// Small pictures used by the action bar, tips and results. Reuse the
+// original faces on Low instead of interrupting a deal with GPU readbacks.
+function lowIcons(n){
+  const c = document.createElement('canvas'); c.width = 150; c.height = 210;
+  const g = c.getContext('2d');
+  const band = (y, color) => {
+    g.beginPath(); g.roundRect(6, y, 138, 174, 11); g.fillStyle = color; g.fill();
+  };
+  band(26, '#153d30'); band(22, '#29624b'); band(16, '#403625'); band(14, '#c8b69b');
+  band(6, '#fff6e1'); band(8, IVORY);
+  for (const end = Math.min(42, tileT + n); tileT < end; tileT++){
+    g.drawImage(atlasBase, tileT % COLS * CW, Math.floor(tileT / COLS) * CH, CW, CH, 13, 12, 124, 165);
+    encodeTile(c, tileT);
+  }
+}
 function renderTileImages(n = 42){
   if (tileT >= 42) return false; // the pictures' CSS is put in by the last encode (see done below), not by the caller
   // 'all of them, now' (a game is starting) used to draw every remaining picture in one go: seconds on a slow machine,
   // right as the deal began. Now none is drawn in that moment: they follow a few at a time while the deal plays
   if (n >= 42){ n = 0; if (!tileRush) tileRush = setInterval(() => { renderTileImages(4); if (tileT >= 42){ clearInterval(tileRush); } }, 50); }
   if (n <= 0) return false;
-  if (tier === 0 && n < 42) n = 2; // in the background on a slow machine: two pictures a step (one read back), so the title screen never misses a frame for long
+  if (!tier && !tileMat && CanvasRenderingContext2D.prototype.roundRect){ lowIcons(n); return false; }
   const iw = 150, ih = 210;
   // the Low look draws the pictures with its own plain materials: no reflections of a room to work out first (that, and
   // building the rich shaders, was most of a long stall the first time a picture was drawn)
@@ -1924,7 +1978,7 @@ function renderTileImages(n = 42){
   const c = new T3.PerspectiveCamera(14.5, iw / ih, .5, 50); c.position.set(0, 7.4, 3.1); c.lookAt(0, .3, .02);
   // the pictures never carry the helper numbers, so they use their own copy of the faces without them
   if (!tileMat){ const tx = new T3.CanvasTexture(atlasBase); tx.colorSpace = T3.SRGBColorSpace; tileMat = M.face.clone(); tileMat.map = tx; }
-  const m = makeTileMesh(0, false); m.face.material = lo ? liteOf(tileMat) : tileMat; if (lo) m.body.material = BODY_MATS().map(liteOf); m.g.position.y = LIE; sc.add(m.g);
+  const m = makeTileMesh(0); m.face.material = lo ? liteOf(tileMat) : tileMat; if (lo) m.body.material = BODY_MATS().map(liteOf); m.g.position.y = LIE; sc.add(m.g);
   // drawn at full exposure: the table may still be coming up out of the dark
   const oldPR = renderer.getPixelRatio(), oldEx = renderer.toneMappingExposure; renderer.toneMappingExposure = 1;
   // drawn in the corner of the table's own canvas and copied out, so the canvas is never resized (that cost two new drawing buffers a step).
@@ -1959,10 +2013,7 @@ function renderTileImages(n = 42){
       }
       g2.putImageData(img, 0, 0);
       // the picture is encoded to PNG by the browser off the main thread (42 encodes in one go were most of a freeze when a game started early)
-      const t = tileT;
-      const done = () => { if (++encoded === 42 && typeof injectTileCSS === 'function') injectTileCSS(); };
-      if (out.toBlob) out.toBlob(bl => { IMG[t] = bl ? URL.createObjectURL(bl) : out.toDataURL('image/png'); done(); }, 'image/png');
-      else { IMG[t] = out.toDataURL('image/png'); done(); }
+      encodeTile(out, tileT);
     }
   }
   sc.remove(m.g); renderer.toneMappingExposure = oldEx; renderer.setClearColor(0x000000, 1);
@@ -1994,18 +2045,22 @@ async function init(host){
   performance.mark('tw-fonts'); await tick(62);
   await buildAtlas(); performance.mark('tw-atlas');
   await tick(78);
-  bodyGeo = merge([
-    roundedBox(TW, IVORY_H, TL, tier ? 4 : 2, .078).translate(0, TH / 2 - IVORY_H / 2, 0),
-    roundedBox(TW, JADE_H + .01, TL, tier ? 4 : 2, .078).translate(0, -TH / 2 + JADE_H / 2 + .005, 0),
+  const tileGeometry = seg => merge([
+    roundedBox(TW, IVORY_H, TL, seg, .078).translate(0, TH / 2 - IVORY_H / 2, 0),
+    roundedBox(TW, JADE_H + .01, TL, seg, .078).translate(0, -TH / 2 + JADE_H / 2 + .005, 0),
     new T3.BoxGeometry(TW - .07, .035, TL - .07).translate(0, SEAM_Y, 0)
   ]);
+  bodyGeo = tileGeometry(tier ? 4 : 2);
   rimGeo = roundedBox(TW, TH, TL, 2, .085);
   for (let t = 0; t < 42; t++) faceGeos.push(faceGeo(t));
   shadowGeo = new T3.PlaneGeometry(TW * 1.78, TL * 1.6);
   makeMaterials(); performance.mark('tw-mats');
   performance.mark('tw-env'); await tick(86);
   buildTable(); buildRoom(); buildRack(); buildTiles();
-  mainB = makeBatch(scene, false, true); handB = makeBatch(hscene, true, false);
+  // On Low the distant tiles need only a single bevel (228 vs 612 triangles
+  // per tile). Keep the full curve for the larger tiles in the rack.
+  mainB = makeBatch(scene, true, tier ? bodyGeo : tileGeometry(1));
+  handB = makeBatch(hscene, false, bodyGeo);
   // nearest first, so the depth test turns away most of the cloth, rug and floor hidden under them (they were drawn first, then painted over)
   mainB.body.renderOrder = mainB.face.renderOrder = -3; felt.renderOrder = -2; rail.children.forEach(m => m.renderOrder = -1);
   room.rug.renderOrder = 2; floor.renderOrder = 3;
@@ -2065,17 +2120,19 @@ function hurry(){
   if (!ok) return false;
   const any = dealPhase !== 0 || hurryWait.length || tiles.some(o => o.wait > 0 || o.pendingHand) || [...hand.values()].some(h => h.wait > 0);
   for (const o of tiles){ o.wait = 0; } for (const h of hand.values()) h.wait = 0;
-  hurryUntil = performance.now() + 450; beatCut = 1; [...hurryWait].forEach(f => f()); wake();
+  hurryUntil = performance.now() + 450; [...hurryWait].forEach(f => f()); wake();
   return any;
 }
 const dealing = () => dealPhase !== 0;
-async function deal(){
+async function deal(card){
   if (!ok || mode !== 'game' || autotest){ if (dealPhase === 'wash') dealPhase = 0; return; }
-  dealRunning = true; clearTimeout(washT);
+  const my = token; dealRunning = my; clearTimeout(washT);
   try {
-    const rm = reduced(), out = tiles.some(o => o.g.visible);
+    const rm = reduced(), out = tiles.some(o => o.g.visible) || [...hand.values()].some(h => h.g.visible);
     // the last hand goes down into the table, all at once
     if (out){ dealPhase = 'wash'; lastHandKey = null; render(); await pause(rm ? 260 : 360); }
+    // Clear the previous hand immediately, but let the player read the opening card before dealing.
+    if (card){ await card; if (my !== token) throw ABORT; }
     // the wall comes up, in one wave round the table
     dealPhase = 1; lastHandKey = null; render(); await pause(rm ? 300 : 860);
     // out in fours to each seat: two stacks go down, four tiles come up in front of that seat; yours rise into the rack
@@ -2083,7 +2140,12 @@ async function deal(){
     dealPhase = 2; render(); await pause(rm ? 300 : 17 * DEAL_GAP * 1000 + 480);
     // your tiles slide into order
     dealPhase = 4; render(); await pause(rm ? 100 : 400);
-  } finally { dealPhase = 0; dealRunning = false; dealOrder = null; if (S && mode === "game") render(); }
+  } finally {
+    if (dealRunning === my){
+      dealPhase = 0; dealRunning = false; dealOrder = null;
+      if (S && mode === 'game') render();
+    }
+  }
 }
 function warmUp(){ setTimeout(() => window.requestIdleCallback ? requestIdleCallback(prewarm, { timeout: 2500 }) : prewarm(), 800); expo = .0; expoT = 1; expoK = 1.5; booting = false; if (ok){ renderer.toneMappingExposure = .02; wake(); } }
 function pushTo(pi, amt = 1){
@@ -2091,9 +2153,8 @@ function pushTo(pi, amt = 1){
   if (reduced()) return;
   // the winning hand lies in the middle of the cloth: lean in on it
   pushT = amt;
-  slipX = 0; slipZ = 0; // the results card is centred and covers the middle: the table stays on the hand, the card then tells it
   if (W < 720 && W < H){ pushT = 1; pushZoom = 0; } else pushZoom = .14;
-  pushX = slipX; pushZ = 2.4 + slipZ;
+  pushX = 0; pushZ = 2.4;
   wake();
 }
 function nudge(id){ const h = hand.get(id); if (h && h.tgt){ h.fx = { kind: 'shake', t: 0, dur: reduced() ? .01 : .3 }; h.active = true; wake(); } } // a small no: side to side, once
@@ -2103,7 +2164,7 @@ function seatXY(pi, v = 7){ const [x, z] = seatXZ(pi, 0, v); return screenXY(cam
 const flying = id => { const o = tiles[id]; return !!(o && o.active && (o.g.visible || o.pendingMain) && (o.tw || o.wait > 0 || o.pendingMain)); };
 function whenLanded(id, max = 1400){
   return new Promise(res => {
-    const o = tiles[id], t0 = performance.now();
+    const tile = tiles[id], o = tile && tile.where === 'hand' && !tile.pendingMain ? hand.get(id) : tile, t0 = performance.now();
     if (!o || autotest || window.TW_fast) return res();
     const iv = setInterval(() => {
       const tg = o.tgt, err = tg ? Math.abs(tg.x - o.pos.x) + Math.abs(tg.y - o.pos.y) + Math.abs(tg.z - o.pos.z) : 0;

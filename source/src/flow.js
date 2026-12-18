@@ -19,6 +19,7 @@ function sleep(ms){
 function shuffle(a){ for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 function newMatch(opts = {}){
+  handCard.cancel?.();
   token++;
   const mode = opts.mode || 'play', teaching = mode === 'play' && profile.intro >= 1 && profile.intro <= 2;
   const want = mode === 'daily' || mode === 'weekly' || mode === 'net' ? 1 : mode === 'tut' || teaching ? 0 : settings.difficulty, diff = Math.min(want, 2);
@@ -141,7 +142,9 @@ async function runMatch(loop){
       if (!loop){
         setupHand();
         if (S.mode === 'net'){ await NET.newHand(); S.netDeal = true; NET.pushNow(); }
-        showScreen('game'); handCard(); fpsStart('deal'); await V.deal(); fpsStop('deal'); S.netDeal = false;
+        showScreen('game');
+        const card = handCard();
+        fpsStart('deal'); await V.deal(S.mode === 'play' && S.handNo === 0 ? card : null); fpsStop('deal'); S.netDeal = false;
       } else { if (S.mode === 'net') await NET.newHand(); showScreen('game'); }
       render();
       const r = await playHand(loop); loop = null;
@@ -164,7 +167,22 @@ function handCard(){
   const meet = S.handNo === 0 && S.mode === 'play' && !profile.metChars;
   if (meet){ profile.metChars = true; save(); }
   el.innerHTML = `<h3>Hand ${S.handNo + 1} of ${S.totalHands}</h3><p>${txt}</p>${meet ? `<div class="meet"><b>Your opponents</b>${[1, 2, 3].map(q => `<div>${faceHTML(q, 'happy')}<span><b>${charOf(q).name}</b><small>${charOf(q).line}</small></span></div>`).join('')}</div>` : ''}`;
-  fadeShow(el); clearTimeout(el._t); el._t = setTimeout(() => fadeHide(el, 220), readMs(txt) + 600 + (meet ? 3500 : 0));
+  fadeShow(el);
+  return new Promise(resolve => {
+    handCard.cancel = () => {
+      clearTimeout(timer); el.hidden = true; handCard.cancel = null; resolve();
+    };
+    const finish = () => {
+      clearTimeout(timer); handCard.cancel = null;
+      fadeHide(el, 220);
+      setTimeout(resolve, 220);
+    };
+    const timer = setTimeout(finish, readMs(txt) + 600 + (meet ? 3500 : 0));
+    if (S.mode === 'play' && S.handNo === 0){
+      el.insertAdjacentHTML('beforeend', '<button class="tbtn prime" style="margin-top:14px">Deal the tiles</button>');
+      el.querySelector('button').addEventListener('click', finish, { once: true });
+    }
+  });
 }
 async function playHand(st){
   let turn = st ? st.turn : S.dealer, needDraw = st ? st.needDraw : true, kongDraw = st ? st.kongDraw : false;
@@ -383,7 +401,18 @@ function humanClaim(o, d, from){
   let actions = claimActions(o, d);
   const who = S.players[from].name, lvl = callLevel(), rec = aiRecommend(o, d.t);
   const coachRec = lvl === 'guided' && settings.coach === 2;
-  if (coachRec) actions.forEach(a => { a.rec = rec ? (a.value && a.value.type === rec.type) : (!o.ron && a.kind === 'pass'); });
+  if (coachRec){
+    // The action bar hides the coach line, so explain Pass on the button itself.
+    const hidden = S.players[0].melds.every(m => m.concealed);
+    for (const a of actions){
+      if (rec) a.rec = a.value?.type === rec.type;
+      else if (a.kind === 'pass' && (hidden || !o.kong)){
+        // A Kong gives an extra draw that aiRecommend cannot predict.
+        a.rec = true;
+        a.sub = hidden ? ['Keep your hand hidden.', 'It can double your points.'] : ['This tile won’t get you closer.'];
+      }
+    }
+  }
   let msg, callout = null;
   if (lvl === 'guided'){
     actions.forEach(a => { if (a.kind !== 'pass'){ a.why = callCost(a.value.type, o, d, true); a.sub = buttonSub(callParts(a.value.type, o, d, true), a.sub); } });

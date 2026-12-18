@@ -7,6 +7,14 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
   const ctx = await b.newContext({ viewport: { width: +W, height: +H }, deviceScaleFactor: 1, hasTouch: !!PHONE, isMobile: !!PHONE });
   const p = await ctx.newPage(); p.setDefaultTimeout(120000); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
   const log = []; let shot = 0;
+  const measure = label => p.evaluate(label => TW_api.V.prof.start(label, false), label);
+  const report = async label => {
+    const frames = await p.evaluate(() => TW_api.V.prof.stop().map(f => f.raw).slice(1));
+    if (frames.length) {
+      const sorted = frames.sort((a, b) => a - b);
+      log.push(`[${label}] ${frames.length} frames, median ${Math.round(sorted[sorted.length >> 1])} ms, max ${Math.round(sorted.at(-1))} ms`);
+    }
+  };
   const snap = async name => { await p.screenshot({ path: `${OUT}/${String(++shot).padStart(2, '0')}-${name}.png` }); };
   const tap = async (x, y) => PHONE ? p.touchscreen.tap(x, y) : p.mouse.click(x, y);
   const text = () => p.evaluate(() => { const l = document.querySelector('#lesson .lbody:not(.leaving)'); const c = document.querySelector('#callout:not([hidden]) p'); const co = document.querySelector('#coach'); const w = document.querySelector('#actions .whyline');
@@ -17,6 +25,12 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
   const next = async () => { await p.waitForTimeout(400); const bt = await p.$('#lesson .lbody:not(.leaving) [data-lnext]'); const dis = await bt.isDisabled(); if (dis) throw new Error('Next disabled'); const r = await bt.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(1500); };
   const fit = async tag => { const r = await p.evaluate(() => { const S = TW_state(), c = document.querySelector('#lesson').getBoundingClientRect().bottom; const tops = (S.lay || []).map(L => { const q = TW_api.V.tileXY(L.id); return q ? q.y : 9999; }); return { card: Math.round(c), tileCentreMin: Math.round(Math.min(...tops, 9999)) }; }); log.push(`[fit ${tag}] ` + JSON.stringify(r)); if (r.tileCentreMin < r.card + 15) log.push('  !! OVERLAP ' + tag); };
   const step = async n => { await p.waitForFunction(n => window.TW_lesson && TW_lesson() && TW_lesson().def.n === n, n, { timeout: 20000 }); await p.waitForTimeout(1600); await note('step' + n); await fit('step' + n); };
+  // Observe the SDK through the whole lesson, including the guided hand and its results.
+  await p.addInitScript(() => {
+    window.__events = [];
+    window.cmgGameEvent = (...args) => __events.push(args.join(':'));
+    window.cmgAdBreak = () => __events.push('ad');
+  });
   await p.goto('file://' + FILE); await p.waitForFunction(() => window.TW_ready, null, { timeout: 240000 });
   await p.waitForTimeout(1200);
   const GAME = process.env.GAME;
@@ -36,21 +50,37 @@ const fs = require('fs'); fs.mkdirSync(OUT, { recursive: true });
   await step(9); await p.waitForFunction(() => document.querySelector('#actions .call.k-chow'), null, { timeout: 15000 }); await p.waitForTimeout(800); await note('l9-claim'); await snap('l9-claim');
   let c = await (await p.$('#actions .call.k-chow')).boundingBox(); await tap(c.x + c.width / 2, c.y + c.height / 2); await p.waitForTimeout(1600); await note('l9-ok'); await snap('l9-ok'); await next();
   await step(10); await p.waitForFunction(() => document.querySelector('#actions .call.k-win'), null, { timeout: 15000 }); await p.waitForTimeout(800); await note('l10-claim'); await snap('l10-claim');
-  c = await (await p.$('#actions .call.k-win')).boundingBox(); await tap(c.x + c.width / 2, c.y + c.height / 2); await p.waitForTimeout(1600); await note('l10-ok'); await snap('l10-ok'); await next();
+  c = await (await p.$('#actions .call.k-win')).boundingBox(); await tap(c.x + c.width / 2, c.y + c.height / 2); await p.waitForTimeout(1600); await note('l10-ok'); await snap('l10-ok'); await measure('transition'); await next();
+  await p.waitForFunction(() => TW_state()?.mode === 'tut' && TW_state().ui.mode === 'read', null, { timeout: 60000 });
+  await report('transition');
   // the guided first hand
   for (let k = 0; k < 300; k++){
     const st = await p.evaluate(() => { const S = TW_state(); return { mode: S && S.ui && S.ui.mode, slip: !!document.querySelector('.slip'), tut: S && S.mode }; });
     if (st.slip){ await p.waitForFunction(() => document.querySelector('.slip .ln.tot:not(.wait)'), null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(1500); await snap('slip-tut'); await note('slip'); log.push('[slip] ' + await p.evaluate(() => document.querySelector('.slip').innerText.replace(/\n+/g, ' | '))); break; }
     if (st.mode === 'read'){ await p.waitForTimeout(500); await note('tut-read'); await snap('tut-read'); const m = await p.$('#callout [data-more]'); const r = await m.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(700); continue; }
-    if (st.mode === 'claim'){ await p.waitForTimeout(900); await note('tut-claim'); await snap('tut-claim'); const m = await p.$('#actions .call'); const r = await m.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(900); continue; }
+    if (st.mode === 'claim'){ await p.waitForTimeout(900); await note('tut-claim'); await snap('tut-claim'); const pung = await p.isVisible('#actions .call.k-pung'); if (pung) await measure('pung'); const m = await p.$('#actions .call'); const r = await m.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(900); if (pung) await report('pung'); continue; }
     if (st.mode === 'discard'){ await p.waitForTimeout(900); await note('tut-turn'); await snap('tut-turn');
       const w = await p.$('#actions .call.k-win'); if (w){ const r = await w.boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(900); continue; }
       const t = await p.evaluate(() => { const S = TW_state(); return S.players[0].hand.find(h => h.id === S.ui.only).t; }); await tapHand(t); continue; }
     await p.waitForTimeout(400);
   }
+    if (!await p.$('.slip')) throw new Error('Guided hand did not reach the result card');
+    const events = await p.evaluate(() => __events);
+    if (process.env.CHECK_CMG && events.join(',') !== 'start') throw new Error('Unexpected tutorial events: ' + events.join(', '));
+    if (process.env.CHECK_CMG && !MORE){
+      await p.click('.slip .prime');
+      await p.click('[data-kind="new"]');
+      await p.waitForSelector('#handcard button');
+      const first = await p.evaluate(() => __events);
+      if (first.join(',') !== 'start,start:1') throw new Error('Wrong events after guided hand: ' + first.join(', '));
+    }
   }
   if (MORE){
-    if (!GAME){ const r = await (await p.$('.slip .prime')).boundingBox(); await tap(r.x + r.width / 2, r.y + r.height / 2); }
+    if (!GAME){
+      await p.click('.slip .prime');
+      await p.click('[data-kind="new"]');
+      await p.click('#handcard button');
+    }
     await p.waitForFunction(() => { const S = TW_state(); return S && S.ui && S.ui.mode === 'read'; }, null, { timeout: 60000 }); await p.waitForTimeout(800); await note('intro1'); await snap('intro1');
     const m = await p.$('#callout [data-more]'); const rr = await m.boundingBox(); await tap(rr.x + rr.width / 2, rr.y + rr.height / 2);
     let claims = 0;
