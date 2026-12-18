@@ -222,6 +222,7 @@ async function playHand(st){
       await sleep(620); needDraw = true; kongDraw = true; continue;
     }
     const d = removeById(p, action.id);
+    if (S.mode === 'daily' && turn === 0 && S.firstThrow == null) S.firstThrow = d.t;
     p.drawnId = null; sortTiles(p.hand);
     p.discards.push(d); S.lastDiscard = { id:d.id, from:turn }; S.newest = { id:d.id, t:d.t, from:turn };
     S.recent.push({ id:d.id, t:d.t, from:turn }); if (S.recent.length > 4) S.recent.shift();
@@ -531,15 +532,36 @@ function coachForTurn(so){
   if (cands[0].sh === 0) return `Tip: throw away ${tileHTML(cands[0].t)} to be 1 tile from winning.`;
   return `Tip: throw away ${tileHTML(cands[0].t)}${tipWhy(cands[0].t)}.`;
 }
-function stepsToWin(){
+// Pointer selections, sorting and opponents' turns redraw the coach without changing
+// your hand. Reuse just its last analysis. Visible tiles still change on every throw.
+let lastCoachHand;
+function coachHand(){
   const me = S.players[0], c = countsOf(me.hand), mc = me.melds.length;
-  if (me.hand.length % 3 === 2){ if (isWin(c, mc)) return -1; let b = 99; for (let t = 0; t < 34; t++){ if (!c[t]) continue; c[t]--; b = Math.min(b, shanten(c, mc)); c[t]++; } return b; }
-  return shanten(c, mc);
+  const key = [mc, me.hand.length, ...c].join(',');
+  if (lastCoachHand?.key === key) return lastCoachHand;
+  const steps = countSteps(c, mc, me.hand.length);
+  const waits = steps === 0 && me.hand.length % 3 === 1 ? waitsOf(c, mc) : [];
+  return lastCoachHand = { key, steps, waits };
 }
+function countSteps(c, mc, size){
+  if (size % 3 !== 2) return shanten(c, mc);
+  if (isWin(c, mc)) return -1;
+  let best = 99;
+  for (let t = 0; t < 34; t++){
+    if (!c[t]) continue;
+    c[t]--;
+    best = Math.min(best, shanten(c, mc));
+    c[t]++;
+  }
+  return best;
+}
+function stepsToWin(){ return coachHand().steps; }
 function myWaits(){
-  const me = S.players[0]; if (me.hand.length % 3 !== 1) return [];
-  const c = countsOf(me.hand); if (shanten(c, me.melds.length) !== 0) return [];
-  const u = unseenFor(0); return waitsOf(c, me.melds.length).map(t => ({ t, left:u[t] }));
+  if (S.players[0].hand.length % 3 !== 1) return [];
+  const { waits } = coachHand();
+  if (!waits.length) return [];
+  const u = unseenFor(0);
+  return waits.map(t => ({ t, left:u[t] }));
 }
 function readyCheck(){
   const ready = myWaits().length > 0;
@@ -688,6 +710,13 @@ function endDraw(){
   if (autotest) (window.TW_log = window.TW_log || []).push({ draw:true });
   return finishHand({ pi:-1, news:[], gain:10, pay:[0,0,0,0] });
 }
+function dailyResultLine(got, previous){
+  const points = n => n > 0 ? '+' + n : String(n);
+  if (previous === undefined) return `Your first score today is ${points(got)} points.`;
+  if (got > previous) return `Your best today went from ${points(previous)} to ${points(got)} points!`;
+  if (got === previous) return `You matched your best today with ${points(got)} points!`;
+  return `Your best today is still ${points(previous)} points.`;
+}
 async function finishHand(w){
   const last = S.handNo + 1 >= S.totalHands, news = w.news, me = S.players[0];
   let place = 0, order = null, dailyLine = '';
@@ -701,10 +730,10 @@ async function finishHand(w){
     if (S.mode !== 'tut') news.push(...sitting());
     { const dl = dayPlayed(); if (dl) news.push(dl); }
     if (S.mode === 'daily'){
-      const k = dayKey(), got = w.pay[0], had = profile.daily[k];
+      const k = dayKey(), got = w.pay[0], had = Number.isFinite(profile.daily[k]) ? profile.daily[k] : undefined;
       if (profile.dailyLast !== k){ profile.dailyLast = k; profile.dailyDays++; }
       if (had === undefined || got > had) profile.daily[k] = got;
-      dailyLine = `Today ${got > 0 ? '+' : ''}${got}. Your best today ${profile.daily[k] > 0 ? '+' : ''}${profile.daily[k]}. Days played: ${profile.dailyDays}.`;
+      dailyLine = dailyResultLine(got, had);
       news.push(...questEvent({ kind:'daily' }));
     }
     if (last){
@@ -842,7 +871,9 @@ function resultSlip(w, parts, x){
   const rank = net ? '' : `<div class="rank"><span class="rseal">${ri.seal}</span><div><div class="rname">Rank: ${ri.name}<small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'Top rank'}</small></div><div class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></div></div><span class="rgain">+${w.gain} XP</span></div>`;
   let stand = '';
   if (net && x.last && S.totalHands > 1) stand = `<div class="stand"><div class="sth">${['', '1st place', '2nd place', '3rd place', '4th place'][x.place]}</div>${x.order.map((o, k) => { const i = o.i, sc = o.score != null ? o.score : o.p.score; return `<div class="${i === 0 ? 'me' : ''}"><span>${k + 1}</span><span><i style="background:${SEAT[i].lac}"></i>${S.players[i].name}</span><b>${sc}</b></div>`; }).join('')}</div>`;
-  const allNews = (x.dailyLine ? [x.dailyLine] : []).concat(w.news), stampN = allNews.filter(n => /^New stamp in your Collection/.test(n)).length;
+  const opening = S.firstThrow == null ? '' : `You threw away the ${tName(S.firstThrow)} first. What if you try a different tile?`;
+  const daily = x.dailyLine ? `<div class="daily-result"><strong>${x.dailyLine}</strong>${opening}</div>` : '';
+  const allNews = w.news, stampN = allNews.filter(n => /^New stamp in your Collection/.test(n)).length;
   // several stamps at once read as one card, and there are never more than three cards
   const newsL = stampN > 1 ? [`${stampN} new stamps in your Collection.`].concat(allNews.filter(n => !/^New stamp in your Collection/.test(n))) : allNews;
   const icon = n => /stamp/i.test(n) ? '印' : /^Quest|goal|challenge/i.test(n) ? '✓' : /rank/i.test(n) ? '★' : /table|tile backs|rack|lamp/i.test(n) ? '◆' : /days in a row/.test(n) ? '日' : '•';
@@ -862,7 +893,7 @@ function resultSlip(w, parts, x){
   // the outcome comes first: the title, one plain sentence, and your points in big type.
   // Left: your hand and how it scored. Right: the hand's value, everyone's points, and what you earned.
   const colA = win ? `<div class="sca">${handRow}<div class="lines">${scoring.map(l => l.html).join('')}</div></div>` : '';
-  const colB = `<div class="scb">${tutLine ? `<div class="news">${tutLine}</div>` : ''}${tot}${pays}${fed}${near}${stand}${news ? `<div class="news">${news}</div>` : ''}</div>`; // the first win's message comes first, where it can't be cut off
+  const colB = `<div class="scb">${daily}${tutLine ? `<div class="news">${tutLine}</div>` : ''}${tot}${pays}${fed}${near}${stand}${news ? `<div class="news">${news}</div>` : ''}</div>`; // the first win's message comes first, where it can't be cut off
   const html = `<div class="slipwrap"><div class="slip paper ${mine ? 'mine' : ''}" role="dialog" aria-label="${title}">
     <div class="shead">${win && w.pi > 0 ? faceHTML(w.pi, 'won', 'seal') : `<span class="seal" style="background:${win ? SEAT[w.pi].lac : '#5c4c37'}">${win ? '和' : '日'}</span>`}<div class="sht"><h2>${title}</h2><p class="lead">${lead}</p></div><div class="bigpay ${mine ? '' : 'land'} ${my < 0 ? 'neg' : my === 0 ? 'zero' : ''}"><b id="rPay"${mine ? ' style="visibility:hidden"' : ''}>${mine ? '+' + w.pay[0] : payTxt}</b><small>your points</small></div></div>
     <div class="sbody ${colA ? '' : 'one'}">${colA}${colB}</div>

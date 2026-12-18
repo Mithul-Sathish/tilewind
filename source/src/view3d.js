@@ -38,6 +38,24 @@ function roundedBox(w, h, d, seg, r){
   }
   return g;
 }
+// BoxGeometry splits every edge for flat shading. After rounding, neighbouring
+// faces share position, normal and UV. Weld those identical vertices once for
+// the Low table batch, retaining every triangle and the same material groups.
+function weldBevel(g){
+  const attrs = Object.values(g.attributes), seen = new Map(), remap = [];
+  for (let i = 0; i < g.attributes.position.count; i++){
+    const key = attrs.map(a => a.array.subarray(i * a.itemSize, (i + 1) * a.itemSize).join()).join();
+    if (!seen.has(key)){
+      for (const a of attrs) a.copyAt(seen.size, a, i);
+      seen.set(key, seen.size);
+    }
+    remap.push(seen.get(key));
+  }
+  for (const [name, a] of Object.entries(g.attributes))
+    g.setAttribute(name, new T3.BufferAttribute(a.array.subarray(0, seen.size * a.itemSize), a.itemSize));
+  g.setIndex(Array.from(g.index.array, i => remap[i]));
+  return g;
+}
 function merge(geos){
   let count = 0, icount = 0; for (const g of geos){ count += g.attributes.position.count; icount += g.index ? g.index.count : g.attributes.position.count; }
   const P = new Float32Array(count * 3), N = new Float32Array(count * 3), U = new Float32Array(count * 2), I = new (count > 65535 ? Uint32Array : Uint16Array)(icount);
@@ -460,7 +478,7 @@ function buildTable(){
   scene.add(rail);
   floor = new T3.Mesh(new T3.PlaneGeometry(400, 400), M.floor); floor.rotation.x = -Math.PI / 2; floor.position.y = -3.5; floor.receiveShadow = true; scene.add(floor);
   // the table's apron, so the rail does not float
-  const apron = new T3.Mesh(new T3.BoxGeometry(29.8, 3.4, 29.8), M.walnut); apron.position.y = -1.72; scene.add(apron);
+  const apron = new T3.Mesh(new T3.BoxGeometry(29.8, 3.4, 29.8), M.walnut); apron.position.y = -1.72; rail.add(apron);
   // a second, small lamp that follows whoever is to play
   turnSpot = new T3.SpotLight(0xFFD9A0, 0, 0, .15, 1, 0); turnSpot.position.set(0, 26, 0); scene.add(turnSpot, turnSpot.target);
   // score plaques: lacquer on brass, one on the rail in front of each seat
@@ -513,13 +531,16 @@ function buildTable(){
    A real person at a table with friends keeps their own name and no portrait */
 const FACES = {};
 function plaqueFace(s){
-  if (!s || !window.TW_chars || !S || !S.players[s]) return null;
-  const C = window.TW_chars, c = C.CHARS[s];
-  if (!c || S.players[s].name !== c.short) return null;
+  const c = window.TW_chars?.CHARS[s];
+  return c && S.players[s].name === c.short ? loadPortrait(s) : null;
+}
+function loadPortrait(s){
+  const C = window.TW_chars;
+  if (!C) return null;
   const f = FACES[s];
   if (f) return f.ok ? f.img : null;
   const img = new Image(), rec = FACES[s] = { img, ok: false };
-  img.onload = () => { rec.ok = true; const P = plaques[s]; if (P){ P.bgKey = ''; P.key = ''; if (S && mode === 'game') drawPlaque(s); wake(); } };
+  img.onload = () => { rec.ok = true; const P = plaques[s]; if (P){ P.bgKey = ''; P.key = ''; if (S && S.mode !== 'lesson' && mode === 'game'){ drawPlaque(s); wake(); } } };
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(C.charOf(s).svg('idle').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" '));
   return null;
 }
@@ -987,9 +1008,24 @@ function frameBox(aspect){ // in table view a phone zooms onto the four discard 
   // that shows the discards biggest
   return { pts: box(-14.75, 14.75, -14.75, 14.75, 1.9), tilt: [34, 50], top: 50, bot: 4 };
 }
+// Resizing and starting a hand can request the same fit repeatedly. Only the
+// projection search is cached. Apply the target and any requested snap each time.
+const cameraFits = new Map();
 function fitCamera(snapNow = true){
   const usable = Math.max(1, H - handH - stripH), aspect = W / usable, b = frameBox(aspect);
   narrow = mode === 'game' && aspect < .9;
+  const key = JSON.stringify([W, H, handH, stripH, b]);
+  let pick = cameraFits.get(key);
+  if (!pick){
+    pick = solveCamera(b);
+    if (cameraFits.size >= 8) cameraFits.delete(cameraFits.keys().next().value);
+    cameraFits.set(key, pick);
+  }
+  Object.assign(ct, { R: pick.R, tilt: pick.tilt, tx: pick.tx, tz: pick.tz }); if (snapNow){ Object.assign(cv, ct); cvV.R = cvV.tilt = cvV.tx = cvV.tz = 0; }
+  cam.aspect = W / H; cam.clearViewOffset(); cam.updateProjectionMatrix();
+  updateCam(); wake();
+}
+function solveCamera(b){
   const test = new T3.PerspectiveCamera(28, W / H, 1, 600); test.updateProjectionMatrix();
   const yb0 = b.home ? b.yb : -1 + 2 * (handH + stripH + (b.bot || 0)) / H, yt0 = b.home ? b.yt : 1 - 2 * (b.top || 0) / H, fx = b.fx || 1;
   const pts = b.pts.map(p => new T3.Vector3(p[0], p[1], p[2]));
@@ -999,25 +1035,37 @@ function fitCamera(snapNow = true){
   const fit = tilt => {
     const sin = Math.sin(tilt), cos = Math.cos(tilt);
     const points = pts.map(p => ({ x: p.x, up: p.y * sin - p.z * cos, along: p.y * cos + p.z * sin }));
-    const proj = (R, tx, tz) => {
-      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    // The projected height is independent of tx, so center vertically once,
+    // then horizontally. Each search only needs the bounds on its own axis.
+    const bounds = (R, tx, tz, horizontal) => {
+      let min = 9, max = -9;
+      const depth = R + tz * sin;
       for (const p of points){
-        const depth = R + tz * sin - p.along;
-        const x = fxCam * (p.x - tx) / depth, y = fyCam * (p.up + tz * cos) / depth;
-        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        const v = (horizontal ? fxCam * (p.x - tx) : fyCam * (p.up + tz * cos)) / (depth - p.along);
+        min = Math.min(min, v); max = Math.max(max, v);
       }
-      return { x0, x1, y0, y1 };
+      return { min, max };
     };
     let lo = 8, hi = 500, best = null;
     for (let i = 0; i < 32; i++){
       const R = (lo + hi) / 2;
-      // where to look so the points sit in the middle of the space they may use: across, then toward you (both move the picture one way only)
-      let tx = 0, tz = 0;
-      for (let pass = 0; pass < (b.cx ? 2 : 1); pass++){
-        let a = -40, c = 40; for (let j = 0; j < 22; j++){ const m = (a + c) / 2, r = proj(R, tx, m); if ((r.y0 + r.y1) / 2 < (yb0 + yt0) / 2) a = m; else c = m; } tz = (a + c) / 2;
-        if (b.cx){ a = -30; c = 30; for (let j = 0; j < 20; j++){ const m = (a + c) / 2, r = proj(R, m, tz); if ((r.x0 + r.x1) / 2 > 0) a = m; else c = m; } tx = (a + c) / 2; }
+      let a = -40, c = 40;
+      for (let j = 0; j < 22; j++){
+        const m = (a + c) / 2, y = bounds(R, 0, m, false);
+        if ((y.min + y.max) / 2 < (yb0 + yt0) / 2) a = m; else c = m;
       }
-      const r = proj(R, tx, tz), ok = r.x0 >= -fx && r.x1 <= fx && r.y0 >= yb0 && r.y1 <= yt0;
+      const tz = (a + c) / 2;
+      let tx = 0;
+      if (b.cx){
+        a = -30; c = 30;
+        for (let j = 0; j < 20; j++){
+          const m = (a + c) / 2, x = bounds(R, m, tz, true);
+          if ((x.min + x.max) / 2 > 0) a = m; else c = m;
+        }
+        tx = (a + c) / 2;
+      }
+      const x = bounds(R, tx, tz, true), y = bounds(R, tx, tz, false);
+      const ok = x.min >= -fx && x.max <= fx && y.min >= yb0 && y.max <= yt0;
       if (ok){ hi = R; best = { R, tx, tz }; } else lo = R;
     }
     return best || { R: hi, tx: 0, tz: 0 };
@@ -1030,9 +1078,7 @@ function fitCamera(snapNow = true){
     let bestS = -1;
     for (let t = b.tilt[0]; t <= b.tilt[1]; t += 2){ const f = fit(t * DEG), sc = Math.sqrt(area(f, t * DEG, far) * area(f, t * DEG, near)); if (sc > bestS){ bestS = sc; pick = Object.assign({ tilt: t * DEG }, f); } }
   } else pick = Object.assign({ tilt: b.tilt * DEG }, fit(b.tilt * DEG));
-  Object.assign(ct, { R: pick.R, tilt: pick.tilt, tx: pick.tx, tz: pick.tz }); if (snapNow){ Object.assign(cv, ct); cvV.R = cvV.tilt = cvV.tx = cvV.tz = 0; }
-  cam.aspect = W / H; cam.clearViewOffset(); cam.updateProjectionMatrix();
-  updateCam(); wake();
+  return pick;
 }
 function setTableView(on){ on = !!on; if (on === tableView || mode !== 'game') return tableView; tableView = on; fitCamera(false); return on; }
 /* looking around: off by default. A tap on a seat's plaque (or keys 1 2 3) glides to that seat's discards; a drag on empty felt
@@ -1289,8 +1335,16 @@ function draw(moving){
   // second of coming back to sharp: so it does not blink between soft and sharp
   const t = performance.now();
   if (!moving){ if (smallOn){ smallOn = false; smallOff = t; } moveFrom = 0; }
-  else { if (!moveFrom) moveFrom = t; if (!smallOn && tableScale < 1 && rawAvg > 45 && t - moveFrom > 400 && t - smallOff > 1000){ smallOn = true; smallFlips++; } }
-  if (smallOn) drawTableSmall(tableScale, cut);
+  else {
+    if (!moveFrom) moveFrom = t;
+    // A deal always moves most of the table. On slow hardware don't wait for
+    // another half-second of missed frames. Hold one scale until motion stops.
+    if (!smallOn && tableScale < 1 && rawAvg > 45 && (dealPhase || (t - moveFrom > 400 && t - smallOff > 1000))){
+      smallOn = true; smallFlips++;
+      motionScale = dealPhase && tier === 0 && rawAvg > 66 ? Math.min(.55, tableScale) : tableScale;
+    }
+  }
+  if (smallOn && tableScale < 1) drawTableSmall(motionScale, cut);
   else {
     if (cut < H - 2){ renderer.setScissorTest(true); renderer.setScissor(0, H - cut, W, cut); }
     renderer.render(scene, cam);
@@ -1301,7 +1355,7 @@ function draw(moving){
 /* a slow machine draws the table at a lower resolution only while something moves, then stretches it to the screen.
    The frame where everything comes to rest is drawn in full, and the rack is always drawn in full, so every tile you
    read or count is sharp. The canvas itself never drops below one pixel per screen pixel. */
-let lowTex = null, lowScene = null, lowCam = null, lowMat = null, smallOn = false, smallOff = 0, moveFrom = 0, smallFlips = 0, rawAvg = 0;
+let lowTex = null, lowScene = null, lowCam = null, lowMat = null, motionScale = 1, smallOn = false, smallOff = 0, moveFrom = 0, smallFlips = 0, rawAvg = 0;
 function drawTableSmall(sc, cut){
   const pr = renderer.getPixelRatio(), bw = Math.max(1, Math.floor(W * pr * sc)), bh = Math.max(1, Math.floor(H * pr * sc));
   if (!lowTex || lowTex.image.width !== bw || lowTex.image.height !== bh){
@@ -1329,12 +1383,14 @@ function frameRoom(){
   // Only the close-up lesson needs uninterrupted felt. Keep the bright paper screens off the title's top edge.
   const lesson = mode === 'game' && S && S.mode === 'lesson';
   rail.visible = !lesson;
+  if (floor) floor.visible = roomOn && !lesson;
+  if (room.rug) room.rug.visible = roomOn && !lesson;
   felt.scale.setScalar(lesson ? 4 : 1);
   for (const g of room.cups) g.visible = !lesson;
   for (const g of room.groups) g.visible = roomOn && tier > 0 && mode === 'game' && !lesson;
 }
-function setRoom(on){ roomOn = !!on; window.TW_room = roomOn; if (room.rug) room.rug.visible = roomOn; if (floor) floor.visible = roomOn; frameRoom(); wake(); }
-function setTableScale(v){ tableScale = v; window.TW_tableScale = v; wake(); }
+function setRoom(on){ roomOn = !!on; window.TW_room = roomOn; frameRoom(); wake(); }
+function setTableScale(v){ if (v !== tableScale) smallOn = false; tableScale = v; window.TW_tableScale = v; wake(); }
 /* the shaders the title screen never uses (your rack, the plaques and marks of a game) are built while the title waits,
    so starting a lesson or a game does not stall while they are made */
 let warmed = false;
@@ -1342,6 +1398,7 @@ function prewarm(){
   if (warmed || !ok || NOGL) return; warmed = true;
   try {
     const t0 = performance.now();
+    for (let s = 1; s < 4; s++) loadPortrait(s);
     for (const o of [rackGroup, rackLedge, tipDot, handB.body, handB.face, rackGlow]) if (o) renderer.compile(o, hcam, hscene);
     for (const o of [...plaques.map(P => P.g), marker && marker.g, dealerDisc, pointer, newRing, ...patches]) if (o) renderer.compile(o, cam, scene);
     window.TW_prewarm = Math.round(performance.now() - t0);
@@ -2060,11 +2117,17 @@ async function init(host){
   performance.mark('tw-fonts'); await tick(62);
   await buildAtlas(); performance.mark('tw-atlas');
   await tick(78);
-  const tileGeometry = seg => merge([
-    roundedBox(TW, IVORY_H, TL, seg, .078).translate(0, TH / 2 - IVORY_H / 2, 0),
-    roundedBox(TW, JADE_H + .01, TL, seg, .078).translate(0, -TH / 2 + JADE_H / 2 + .005, 0),
-    new T3.BoxGeometry(TW - .07, .035, TL - .07).translate(0, SEAM_Y, 0)
-  ]);
+  const tileGeometry = seg => {
+    const layer = (height, y) => {
+      const g = roundedBox(TW, height, TL, seg, .078).translate(0, y, 0);
+      return seg === 1 ? weldBevel(g) : g;
+    };
+    return merge([
+      layer(IVORY_H, TH / 2 - IVORY_H / 2),
+      layer(JADE_H + .01, -TH / 2 + JADE_H / 2 + .005),
+      new T3.BoxGeometry(TW - .07, .035, TL - .07).translate(0, SEAM_Y, 0)
+    ]);
+  };
   bodyGeo = tileGeometry(tier ? 4 : 2);
   rimGeo = roundedBox(TW, TH, TL, 2, .085);
   for (let t = 0; t < 42; t++) faceGeos.push(faceGeo(t));

@@ -420,8 +420,13 @@ function renderHome(quiet, delay = 0){
 /* three cards under Play: the Daily Hand, the Collection, and your rank, so none of them hides in the pause menu */
 function homeCards(){
   const db = profile.daily[dayKey()], ri = rankInfo();
+  const replay = Number.isFinite(db);
+  const action = !profile.tut ? 'Learn' : replay ? 'Replay' : 'Play';
+  const daily = !profile.tut ? 'Learn to play first. Then try 1 quick hand.'
+    : replay ? `Try the same starting tiles. Your best today is <strong>${db > 0 ? '+' : ''}${db} points.</strong>`
+    : 'Play 1 quick hand. Each try starts with the same tiles.';
   return `<div class="hcards" style="--i:4">
-    <button class="hc" id="hDaily">${db === undefined ? '<i class="hnew">New</i>' : ''}<b>Daily Hand</b><small>${db === undefined ? 'Same tiles for everyone today' : `Your best today: ${db > 0 ? '+' : ''}${db}`}</small></button>
+    <button class="hc" id="hDaily"><b>Daily Hand <span>${action}</span></b><small>${daily}</small></button>
     <button class="hc" id="hBook"><b>Collection</b><small>${stampCount()} of ${COLLECTION.length} bonuses won</small></button>
     <button class="hc" id="hRank"><b>Rank: ${ri.name}</b><span class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></span><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'The top rank'}</small></button>
   </div>`;
