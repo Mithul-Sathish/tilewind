@@ -1,0 +1,49 @@
+// node source/tests/check/deal.js source/build/test.html [dealt-rack.png]
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require('playwright');
+
+(async () => {
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 }, reducedMotion: 'no-preference' });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.addInitScript(() => localStorage.setItem('tilewind.v1', JSON.stringify({
+      tut: true, asked: true, kind: 'casual', intro: 4, metChars: true, seenSeat: true,
+      settings: { length: 4, oneTap: true, coach: 1, calls: 'standard', difficulty: 1 }
+    })));
+    await page.goto(pathToFileURL(process.argv[2]).href);
+    await page.waitForFunction(() => window.TW_ready && !document.querySelector('#boot'), null, { timeout: 240000 });
+    await page.click('#hPlay');
+    const deal = page.locator('#handcard button'), finish = page.locator('#finishDeal');
+    await deal.waitFor();
+    assert.match(await page.locator('#handcard h3').innerText(), /Hand 1 of 4/);
+    assert.equal(await finish.isVisible(), false);
+    const opening = await page.evaluate(() => TW_api.handOrder().ids);
+    assert.equal(opening.length, 13);
+    await deal.click();
+    await finish.waitFor();
+    await finish.click({ timeout: 5000 });
+    await page.waitForFunction(() => {
+      const s = TW_state(), me = s.players[0];
+      return s.ui.mode === 'discard' && !TW_api.V.dealing() && me.hand.length === 14 && me.hand.every(x => {
+        const p = TW_api.V.handXY(x.id);
+        return p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight;
+      });
+    });
+    const state = await page.evaluate(() => {
+      const s = TW_state();
+      return { drawn: s.players[0].drawnId, ids: TW_api.handOrder().ids, selected: s.selected,
+        throws: s.players.flatMap(p => p.discards), sort: TW_api.settings.autoSort };
+    });
+    assert.equal(await finish.isVisible(), false);
+    assert.deepEqual(state.throws, []);
+    assert.equal(state.selected, null);
+    assert.equal(state.sort, 'on');
+    assert.deepEqual(state.ids, [...opening, state.drawn]);
+    if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
+    assert.deepEqual(errors, []);
+    console.log('Finish deal passed. All 14 tiles are visible in order before the first throw.');
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

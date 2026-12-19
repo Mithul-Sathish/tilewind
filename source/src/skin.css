@@ -538,8 +538,10 @@ body.acting #coach,body.acting #strip > #ghosts{visibility:hidden}
 #hpill.low > span:last-of-type b{color:#FFC46B}
 #hpill.side{left:max(70px,calc(env(safe-area-inset-left,0px) + 70px));transform:none}
 /* between hands: one short card */
-#handcard{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:33;padding:16px 26px 18px;text-align:center;min-width:min(320px,90vw);max-width:90vw;animation:slipIn .22s var(--ease)}
-#handcard[hidden]{display:none}
+#handcard{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:33;padding:16px 26px 18px;text-align:center;min-width:min(320px,90vw);max-width:90vw;max-height:75%;overflow:auto;animation:fadeIn .22s var(--ease)}
+#handcard[hidden],#finishDeal[hidden]{display:none}
+#finishDeal{position:absolute;bottom:calc(var(--handH) + 6px);left:50%;transform:translateX(-50%);min-height:44px;z-index:25;white-space:nowrap}
+@media(max-height:540px){#handcard{top:5%;max-height:90%}}
 #handcard h3{margin:0 0 6px;font:600 30px/1.05 var(--display);color:var(--ink2);white-space:nowrap}
 #handcard p{margin:0;font:400 17px/1.35 var(--body);color:#3A2B1C}
 /* ---------- v13 result slip: a centred card, the outcome first, two columns when there is room ---------- */

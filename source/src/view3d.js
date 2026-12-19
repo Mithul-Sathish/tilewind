@@ -1351,9 +1351,10 @@ function draw(moving){
     if (!moveFrom) moveFrom = t;
     // A deal always moves most of the table. On slow hardware don't wait for
     // another half-second of missed frames. Hold one scale until motion stops.
-    if (!smallOn && tableScale < 1 && rawAvg > 45 && (dealPhase || (t - moveFrom > 400 && t - smallOff > 1000))){
+    const slowDeal = dealPhase && tier === 0 && (rawAvg > 66 || (fps30 && !roomOn));
+    if (!smallOn && tableScale < 1 && (slowDeal || rawAvg > 45) && (dealPhase || (t - moveFrom > 400 && t - smallOff > 1000))){
       smallOn = true; smallFlips++;
-      motionScale = dealPhase && tier === 0 && rawAvg > 66 ? Math.min(.55, tableScale) : tableScale;
+      motionScale = slowDeal ? Math.min(.55, tableScale) : tableScale;
     }
   }
   if (smallOn && tableScale < 1) drawTableSmall(motionScale, cut);
@@ -1368,17 +1369,19 @@ function draw(moving){
    The frame where everything comes to rest is drawn in full, and the rack is always drawn in full, so every tile you
    read or count is sharp. The canvas itself never drops below one pixel per screen pixel. */
 let lowTex = null, lowScene = null, lowCam = null, lowMat = null, motionScale = 1, smallOn = false, smallOff = 0, moveFrom = 0, smallFlips = 0, rawAvg = 0;
+function prepareTableScale(){
+  if (lowScene) return;
+  lowMat = new T3.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: 'uniform sampler2D t; varying vec2 v; void main(){ gl_FragColor = texture2D(t, v); }' }); // already in screen colours: copied as it is
+  const q = new T3.Mesh(new T3.PlaneGeometry(2, 2), lowMat); q.frustumCulled = false; lowScene = new T3.Scene(); lowScene.add(q); lowCam = new T3.OrthographicCamera();
+}
 function drawTableSmall(sc, cut){
   const pr = renderer.getPixelRatio(), bw = Math.max(1, Math.floor(W * pr * sc)), bh = Math.max(1, Math.floor(H * pr * sc));
   if (!lowTex || lowTex.image.width !== bw || lowTex.image.height !== bh){
     if (lowTex) lowTex.dispose();
     lowTex = new T3.FramebufferTexture(bw, bh); lowTex.minFilter = lowTex.magFilter = T3.LinearFilter; lowTex.generateMipmaps = false;
-    if (!lowScene){
-      lowMat = new T3.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false,
-        vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-        fragmentShader: 'uniform sampler2D t; varying vec2 v; void main(){ gl_FragColor = texture2D(t, v); }' }); // already in screen colours: copied as it is
-      const q = new T3.Mesh(new T3.PlaneGeometry(2, 2), lowMat); q.frustumCulled = false; lowScene = new T3.Scene(); lowScene.add(q); lowCam = new T3.OrthographicCamera();
-    }
+    prepareTableScale();
     lowMat.uniforms.t.value = lowTex;
   }
   renderer.setViewport(0, 0, (bw + .5) / pr, (bh + .5) / pr);
@@ -1413,6 +1416,10 @@ function prewarm(){
     for (let s = 1; s < 4; s++) loadPortrait(s);
     for (const o of [rackGroup, rackLedge, tipDot, handB.body, handB.face, rackGlow]) if (o) renderer.compile(o, hcam, hscene);
     for (const o of [...plaques.map(P => P.g), marker && marker.g, dealerDisc, pointer, newRing, ...patches]) if (o) renderer.compile(o, cam, scene);
+    if (!tier && tableScale < 1){
+      prepareTableScale();
+      renderer.compile(lowScene, lowCam);
+    }
     window.TW_prewarm = Math.round(performance.now() - t0);
   } catch (e){}
 }
@@ -1509,7 +1516,7 @@ function lessonFrame(want){
    2       tiles go out in fours to each seat: two stacks go down, four tiles come up in that seat's row; yours rise into the rack
    4       your tiles slide into order
    0       play */
-const hotIds = new Set(); let rackOffT = 0, washT = 0, dealRunning = false, lastHandKey = null, dealPhase = 0, lastDiscardId = null, lastDiscardFrom = null, winMark = null, dealOrder = null;
+const hotIds = new Set(); let rackOffT = 0, washT = 0, dealRunning = false, lastHandKey = null, dealPhase = 0, lastDiscardId = null, lastDiscardFrom = null, winMark = null, finishDeal = null;
 
 const rimOn = new Set();
 const RMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
@@ -1568,7 +1575,7 @@ function sync(){
       want.set(id, { where: 'main', zone: 'wall', pose: wallPose(st.g, st.top && stackCount[st.g] === 2 ? 1 : 0, id), wait: dealPhase === 1 && !rm ? g * .0075 + (st.top ? .035 : 0) : 0, snd: dealPhase === 1 && st.top && st.g % 3 === 0 ? 'deal' : null });
     }
   }
-  const dealing = dealPhase === 2 || dealPhase === 3;
+  const dealing = dealPhase === 2 || dealPhase === 4;
   let xNeed = 0, zNeed = 0; const reach = (ps, pad) => { xNeed = Math.max(xNeed, Math.abs(ps.x) + pad); zNeed = Math.max(zNeed, ps.z + pad); return ps; };
   // the winning tile and who threw it: a tile drawn by the winner, or else the last throw on the table
   if (S.turn === -1 && S.reveal != null && S.groups && !winMark){
@@ -1904,7 +1911,7 @@ function handPoint(ev, h){
 }
 /* drag along the rack to rearrange, drag up and out onto the table to throw */
 const canThrow = () => S && S.ui && S.ui.mode === 'discard' && (typeof lessonAllows !== 'function' || lessonAllows('throw'));
-const canArrange = () => S && S.turn !== -1 && mode === 'game' && handH > 0 && !(S.ui && (S.ui.mode === 'read' || S.ui.mode === 'chowpick')) && (typeof lessonAllows !== 'function' || lessonAllows('arrange'));
+const canArrange = () => !dealPhase && S && S.turn !== -1 && mode === 'game' && handH > 0 && !(S.ui && (S.ui.mode === 'read' || S.ui.mode === 'chowpick')) && (typeof lessonAllows !== 'function' || lessonAllows('arrange'));
 function dragStart(ev){
   if (!canArrange()) return;
   const id = pick(ev); if (id === null) return;
@@ -1958,7 +1965,12 @@ function holdHit(x, y){
 }
 /* the camera never turns from a press on or just above the rack: the line is the top of the highest rack tile, less a finger's margin */
 function rackTop(){ let top = H - handH - stripH; for (const id of hand.keys()){ const q = handXY(id); if (q) top = Math.min(top, q.y - 24); } return top; }
+// A press begun during the deal must never throw a tile, even if the
+// deal ends before the player lifts their finger in one-tap mode.
+let pressedDuringDeal = false;
 function onDown(ev){
+  pressedDuringDeal = !!dealPhase;
+  if (pressedDuringDeal) return;
   touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (touches.size === 2){ cancelHold(); orbit = null; pinchZ = lookT.zoom; if (drag){ const h = hand.get(drag.id); if (h && drag.moved){ h.tgt = null; setTarget(h, drag.home, { keepPos: true }); } drag = null; sync(); } const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); return; }
   cancelHold();
@@ -2161,7 +2173,10 @@ async function init(host){
   mainB = makeBatch(scene, true, tier ? bodyGeo : tileGeometry(1));
   handB = makeBatch(hscene, false, bodyGeo);
   // nearest first, so the depth test turns away most of the cloth, rug and floor hidden under them (they were drawn first, then painted over)
-  mainB.body.renderOrder = mainB.face.renderOrder = -3; felt.renderOrder = -2; rail.children.forEach(m => m.renderOrder = -1);
+  mainB.face.renderOrder = handB.face.renderOrder = -4;
+  handB.body.renderOrder = mainB.body.renderOrder = -3;
+  rackLedge.renderOrder = 1;
+  felt.renderOrder = -2; rail.children.forEach(m => m.renderOrder = -1);
   room.rug.renderOrder = 2; floor.renderOrder = 3;
   // Both roots stay at identity. Recomputing them would force the entire
   // subtree to multiply its matrices again, even for stationary tiles.
@@ -2185,7 +2200,7 @@ async function init(host){
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('dblclick', ev => { if (mode === 'game' && S && lookAway() && !pickMain(ev) && ev.clientY < H - handH - stripH * .5){ lookHome(); noClick = performance.now() + 250; } });
   canvas.addEventListener('contextmenu', e => { if (mode === 'game') e.preventDefault(); });
-  canvas.addEventListener('click', e => { if (performance.now() < noClick) return; const id = pick(e); if (id !== null){ const b = document.querySelector(`#hand [data-id="${id}"]`); if (b) b.click(); return; } const hit = pickMain(e); if (hit) explainHit(hit); else if (S && S.ui && S.ui.mode === 'read') S.ui.resolve(); });
+  canvas.addEventListener('click', e => { if (performance.now() < noClick) return; if (pressedDuringDeal || dealPhase){ pressedDuringDeal = false; finishDeal?.(); return; } const id = pick(e); if (id !== null){ const b = document.querySelector(`#hand [data-id="${id}"]`); if (b) b.click(); return; } const hit = pickMain(e); if (hit) explainHit(hit); else if (S && S.ui && S.ui.mode === 'read') S.ui.resolve(); });
   setMode('home');
   window.TW_V = { tiles, hand, cam, hcam, scene, hscene, renderer, M, spot, hspot, get handH(){ return handH; }, get lessonDbg(){ const r = (lessonPts || []).map(q => screenXY(cam, q[0], q[1], q[2])); return { n: r.length, top: Math.min(...r.map(a => a.y)), bot: Math.max(...r.map(a => a.y)), lessonTop, H, handH, stripH, ct: Object.assign({}, ct), cv: Object.assign({}, cv) }; }, get camDbg(){ return { cv: Object.assign({}, cv), ct: Object.assign({}, ct), look: Object.assign({}, look), push, pushT, pushZoom, tableView, W, H, handH, stripH, playX, playZ }; } };
   window.TW_dragdbg = () => ({ drag: drag && { id: drag.id, moved: drag.moved, ins: drag.ins, out: drag.out }, canArrange: canArrange(), canThrow: canThrow(), handH, H });
@@ -2227,28 +2242,58 @@ function hurry(){
   return any;
 }
 const dealing = () => dealPhase !== 0;
-async function deal(card){
+async function deal(showCard){
   if (!ok || mode !== 'game' || autotest){ if (dealPhase === 'wash') dealPhase = 0; return; }
-  const my = token; dealRunning = my; clearTimeout(washT);
+  const my = token, button = document.getElementById('finishDeal');
+  dealRunning = my; clearTimeout(washT);
   try {
-    const rm = reduced(), out = tiles.some(o => o.g.visible) || [...hand.values()].some(h => h.g.visible);
+    const card = showCard?.();
+    let fast = reduced();
+    const out = tiles.some(o => o.g.visible) || [...hand.values()].some(h => h.g.visible);
     // the last hand goes down into the table, all at once
-    if (out){ dealPhase = 'wash'; lastHandKey = null; render(); await pause(rm ? 260 : 360); }
+    if (out){ dealPhase = 'wash'; lastHandKey = null; render(); await pause(fast ? 260 : 360); }
     // Clear the previous hand immediately, but let the player read the opening card before dealing.
-    if (card){ await card; if (my !== token) throw ABORT; }
-    // the wall comes up, in one wave round the table
-    dealPhase = 1; lastHandKey = null;
-    // Only the 3D tile positions change between deal phases. Refresh the HUD once.
-    if (out) sync(); else render();
-    await pause(rm ? 300 : 860);
-    // out in fours to each seat: two stacks go down, four tiles come up in front of that seat; yours rise into the rack
-    dealOrder = S.dealt ? S.players[0].hand.map(x => x.id).sort((a, b) => (S.dealt.get(a) || 0) - (S.dealt.get(b) || 0)) : null;
-    dealPhase = 2; sync(); await pause(rm ? 300 : 17 * DEAL_GAP * 1000 + 480);
-    // your tiles slide into order
-    dealPhase = 4; sync(); await pause(rm ? 100 : 400);
+    if (card && S.mode === 'play' && S.handNo === 0){ await card; if (my !== token) throw ABORT; }
+    lastHandKey = null;
+    if (!fast){
+      // One tap finishes the whole deal. Keep the opening card and the
+      // multiplayer clock independent of this local animation shortcut.
+      if (S.mode !== 'net'){
+        finishDeal = () => {
+          if (my !== token || fast) return;
+          fast = true; button.hidden = true;
+          handCard.cancel?.();
+          hurry();
+        };
+        button.onclick = finishDeal; button.hidden = false;
+        if (card && S.handNo === 0) button.focus({ preventScroll: true });
+      }
+      dealPhase = 1;
+      if (out) sync(); else render();
+      await pause(860);
+      if (!fast){
+        dealPhase = 2; sync();
+        await pause(17 * DEAL_GAP * 1000 + 480);
+      }
+    }
+    // The rack is already sorted. Use the same final layout for every path,
+    // even if the player tapped before the first packet reached their rack.
+    button.hidden = true;
+    dealPhase = 4; sync();
+    if (fast){
+      for (const o of tiles){
+        if (o.pendingHand) doXfer(o);
+        if (o.g.visible && o.tgt){ o.wait = 0; o.landSnd = null; snap(o); }
+      }
+      for (const h of hand.values()){
+        if (h.g.visible && h.tgt){ h.wait = 0; h.landSnd = null; snap(h); }
+      }
+      wake();
+    } else await pause(400);
   } finally {
     if (dealRunning === my){
-      dealPhase = 0; dealRunning = false; dealOrder = null;
+      dealPhase = 0; dealRunning = false; finishDeal = null;
+      button.hidden = true; button.onclick = null;
       if (S && mode === 'game') render();
     }
   }

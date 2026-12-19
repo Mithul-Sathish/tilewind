@@ -23,6 +23,7 @@ step autotest-normal            autotest "$NORMAL"
 step autotest-coolmath          autotest "$CMGDBG"
 step lesson-1366x768            lesson "$NORMAL" lesson-1366 1366 768
 CHECK_CMG=1 step lesson-800x600-coolmath    lesson "$CMGDBG" lesson-800 800 600
+step finish-deal                timeout 300 node tests/check/deal.js "$NORMAL" "$OUT/dealt-rack.png"
 step throw-preview              timeout 300 node tests/check/preview.js "$NORMAL" "$OUT"
 step daily-rematch              timeout 600 node tests/check/daily.js "$CMGDBG" "$OUT"
 step newplayer-hand             newplayer "$NORMAL"

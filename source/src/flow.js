@@ -143,8 +143,8 @@ async function runMatch(loop){
         setupHand();
         if (S.mode === 'net'){ await NET.newHand(); S.netDeal = true; NET.pushNow(); }
         showScreen('game');
-        const card = handCard();
-        fpsStart('deal'); await V.deal(S.mode === 'play' && S.handNo === 0 ? card : null); fpsStop('deal'); S.netDeal = false;
+        // Create the card after any between-hand ad has finished.
+        fpsStart('deal'); await V.deal(handCard); fpsStop('deal'); S.netDeal = false;
       } else { if (S.mode === 'net') await NET.newHand(); showScreen('game'); }
       render();
       const r = await playHand(loop); loop = null;
@@ -180,7 +180,9 @@ function handCard(){
     const timer = setTimeout(finish, readMs(txt) + 600 + (meet ? 3500 : 0));
     if (S.mode === 'play' && S.handNo === 0){
       el.insertAdjacentHTML('beforeend', '<button class="tbtn prime" style="margin-top:14px">Deal the tiles</button>');
-      el.querySelector('button').addEventListener('click', finish, { once: true });
+      const button = el.querySelector('button');
+      button.addEventListener('click', finish, { once: true });
+      button.focus({ preventScroll: true });
     }
   });
 }
