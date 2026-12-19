@@ -36,7 +36,7 @@ ICONS={
 }
 icon=lambda n: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">'+ICONS[n]+'</svg>'
 src=lambda f: open('src/'+f).read()
-ROOM_LINES = "  const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);\n  renderHome(false, 650); showScreen('home'); setTimeout(tilesInBackground, 600);\n  if (!room && NET.onlineSaved()) setTimeout(() => rejoinOnline(NET.onlineSaved()), 700);\n  if (room) setTimeout(() => { if (NET.store.name && NET.store.room === room){ NET.join(room, NET.store.name).catch(e => { lobbyMsg = e.message; openFriends(room); }); } else openFriends(room); }, 700);\n"
+ROOM_LINES = "  const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);\n  renderHome(false, 120); showScreen('home'); setTimeout(tilesInBackground, 600);\n  if (!room && NET.onlineSaved()) setTimeout(() => rejoinOnline(NET.onlineSaved()), 700);\n  if (room) setTimeout(() => { if (NET.store.name && NET.store.room === room){ NET.join(room, NET.store.name).catch(e => { lobbyMsg = e.message; openFriends(room); }); } else openFriends(room); }, 700);\n"
 READY_LINE = "  window.TW_ready = true; performance.mark('tw-ready');\n"
 DEBUG_GLOBALS = 'window.TW_state = () => S;\nwindow.TW_themes = THEMES;\nwindow.TW_test = { analyzeDiscards, pickDiscardTile, humanClaim, claimOptions, chowTap, handOrder, groupSort, callCost, unseenFor };\nwindow.TW_net = NET;\nwindow.TW_api = { startLesson, firstQuestion, handOrder, onReorder, sortOnce, groupSort, callCost, setAutoSort, onTableView, onHold, PACE, setKind, weeklyNow, shareCard, rareReveal, COLLECTION, startGame, playOrResume, goHome, openBook, profile, settings, save, endWin, render, paintWin, callStroke, V };\nwindow.TW_autotest = (matches = 3) => new Promise(async res => {\n  autotest = true; let errors = 0;\n  for (let m = 0; m < matches; m++){\n    newMatch(); S.players[0].isHuman = false;\n    try { await runMatch(); } catch(e){ errors++; console.error(e); }\n  }\n  autotest = false; goHome(); res({ errors });\n});\n'
 js = "(() => {\n'use strict';\nif (!window.THREE){ document.getElementById('bootMsg').textContent = 'The game could not load. Try reloading the page.'; return; }\n"
@@ -56,12 +56,12 @@ js += """
   const seasonLine = seasonTick();
   V.setHelpers(settings.helpers);
   const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
-  renderHome(false, 650); showScreen('home'); setTimeout(tilesInBackground, 600);
+  renderHome(false, 120); showScreen('home'); setTimeout(tilesInBackground, 600);
   if (!room && NET.onlineSaved()) setTimeout(() => rejoinOnline(NET.onlineSaved()), 700);
   if (room) setTimeout(() => { if (NET.store.name && NET.store.room === room){ NET.join(room, NET.store.name).catch(e => { lobbyMsg = e.message; openFriends(room); }); } else openFriends(room); }, 700);
   TWprog(100);
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-  const bt = $('#boot'); setTimeout(() => { bt.classList.add('gone'); setTimeout(() => bt.remove(), 700); }, 180);
+  const bt = $('#boot'); bt.classList.add('gone'); setTimeout(() => bt.remove(), 350);
   window.TW_ready = true; performance.mark('tw-ready');
   if (seasonLine) setTimeout(() => toast('A new season', seasonLine), 900);
 })();
@@ -83,7 +83,7 @@ window.TW_autotest = (matches = 3) => new Promise(async res => {
 js=js.replace('/*@ONLINE@*/', __import__('os').environ.get('TW_ONLINE',''))
 if CMG:
     # no table with friends and no online play: their entry points, the invite link on boot and the rejoin are gone
-    js=rep(js, ROOM_LINES, "  renderHome(false, 650); showScreen('home'); setTimeout(tilesInBackground, 600);\n")
+    js=rep(js, ROOM_LINES, "  renderHome(false, 120); showScreen('home'); setTimeout(tilesInBackground, 600);\n")
     js=rep(js, READY_LINE, READY_LINE + "  CMG.event('start');\n")
     if not CMG_DEBUG:
         js=rep(js, DEBUG_GLOBALS, '')                                   # no test hooks on the page

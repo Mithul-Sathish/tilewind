@@ -870,6 +870,18 @@ function typeById(id){
   for (const p of S.players) for (const x of p.hand.concat(p.melds.flatMap(m => m.tiles), p.flowers)) if (x.id === id && x.t >= 0) return x.t;
   return null;
 }
+// On a loss or draw, show a set the player actually made instead of just a distance.
+// Keep the detailed winning tiles when the player was 1 tile from winning.
+function setHighlight(w){
+  if (w.pi === 0 || S.mode === 'tut' || S.mode === 'lesson' || S.mode === 'net') return '';
+  const me = S.players[0], set = me.melds.at(-1);
+  if (!set || me.hand.length % 3 !== 1 || stepsToWin() <= 0) return '';
+  const t = set.tiles[0].t, n = numOf(t);
+  const text = set.type === 'chow'
+    ? `You made a Chow by lining up ${n}, ${n + 1} and ${n + 2} of ${SUIT_NAME[suitOf(t)]}!`
+    : `You made a ${set.type === 'kong' ? 'Kong' : 'Pung'} by matching ${set.tiles.length} ${t >= 27 ? tName(t) + 's' : 'copies of the ' + tName(t)}!`;
+  return `<div class="set-highlight"><span aria-hidden="true">${set.tiles.map(x => tileHTML(x.t)).join('')}</span>${text}</div>`;
+}
 function resultSlip(w, parts, x){
   const win = w.pi >= 0, mine = w.pi === 0, name = win ? S.players[w.pi].name : '', net = !!x.net;
   const winT = () => { const h = win && w.ctx && w.ctx.winId != null ? typeById(w.ctx.winId) : null; return h == null ? 'tile' : tName(h); };
@@ -917,7 +929,7 @@ function resultSlip(w, parts, x){
   else btns = `<button class="tbtn" data-r="home">Home</button><button class="tbtn prime big" data-r="again">${S.mode === 'daily' ? 'Try the same tiles' : S.mode === 'weekly' ? 'Play again' : 'Another hand'}</button>`;
   if (S.mode === 'daily') btns = `<button class="tbtn" data-share>Share card</button>` + btns;
   const tutLine = S.mode === 'tut' && mine ? '<div class="rw"><i>★</i><span>You won your first hand! Next, play a real game against three computer players.</span></div>' : '';
-  const near = x.near != null ? x.near : nearMiss(w);
+  const near = x.near != null ? x.near : setHighlight(w) || nearMiss(w);
   const my = w.pay[0], payTxt = (my > 0 ? '+' : '') + my;
   // the outcome comes first: the title, one plain sentence, and your points in big type.
   // Left: your hand and how it scored. Right: the hand's value, everyone's points, and what you earned.

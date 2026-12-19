@@ -171,7 +171,9 @@ async function buildAtlas(){
   else if (tier === 2 && renderer.capabilities.maxTextureSize >= 8192){ CW = 768; CH = 1020; }
   AW = CW * COLS; AH = CH * 6;
   const c = document.createElement('canvas'); c.width = AW; c.height = AH;
-  const g = c.getContext('2d'); g.fillStyle = IVORY; g.fillRect(0, 0, AW, AH);
+  // Low reuses this art for 42 small PNGs. Keep it CPU-readable so a pixel
+  // sample or PNG export never has to wait for the 3D table to finish drawing.
+  const g = c.getContext('2d', { willReadFrequently: small }); g.fillStyle = IVORY; g.fillRect(0, 0, AW, AH);
   // all 42 faces in one SVG, so the lettering fonts are read once rather than 42 times (this was most of the load time)
   const cellsF = [];
   for (let t = 0; t < 42; t++) cellsF.push(`<svg x="${(t % COLS) * CW}" y="${Math.floor(t / COLS) * CH}" width="${CW}" height="${CH}" viewBox="0 0 200 266" preserveAspectRatio="none"><rect width="200" height="266" fill="${IVORY}"/>${faceArt(t)}</svg>`);
@@ -179,7 +181,7 @@ async function buildAtlas(){
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${AW}" height="${AH}" viewBox="0 0 ${AW} ${AH}"><style>${FONT_CSS}</style>${cellsF.join('')}</svg>`);
   await img.decode();
   g.filter = 'saturate(1.25) contrast(1.06)'; g.drawImage(img, 0, 0); g.filter = 'none';
-  atlasBase = document.createElement('canvas'); atlasBase.width = AW; atlasBase.height = AH; atlasBase.getContext('2d').drawImage(c, 0, 0);
+  atlasBase = document.createElement('canvas'); atlasBase.width = AW; atlasBase.height = AH; atlasBase.getContext('2d', { willReadFrequently: small }).drawImage(c, 0, 0);
   atlasTex = new T3.CanvasTexture(c); atlasTex.colorSpace = T3.SRGBColorSpace; atlasTex.anisotropy = aniso(true);
   bumpSmall = small; bumpTex = new T3.CanvasTexture(document.createElement('canvas')); bumpTex.anisotropy = atlasTex.anisotropy;
   window.TW_atlas = c;
@@ -2033,7 +2035,7 @@ function encodeTile(out, t){
 // original faces on Low instead of interrupting a deal with GPU readbacks.
 function lowIcons(n){
   const c = document.createElement('canvas'); c.width = 150; c.height = 210;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   const band = (y, color) => {
     g.beginPath(); g.roundRect(6, y, 138, 174, 11); g.fillStyle = color; g.fill();
   };
@@ -2113,7 +2115,8 @@ async function init(host){
   try {
     canvas = document.createElement('canvas'); canvas.id = 'gl'; host.appendChild(canvas);
     const qs = new URLSearchParams(location.search).get('q'), qset = (typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto') ? +settings.quality : null;
-    const g0 = gpuName(); softGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(g0); const aa = new URLSearchParams(location.search).get('aa'), low = aa != null ? aa === '0' : qs != null ? +qs === 0 : qset != null ? qset === 0 : lowGuess(g0) || isWeak(g0) && (devicePixelRatio || 1) >= 1.25;
+    // A known Low device needs no second WebGL context to decide on antialiasing.
+    const g0 = lowGuess('') && qs == null && qset == null ? '' : gpuName(); softGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(g0); const aa = new URLSearchParams(location.search).get('aa'), low = aa != null ? aa === '0' : qs != null ? +qs === 0 : qset != null ? qset === 0 : lowGuess(g0) || isWeak(g0) && (devicePixelRatio || 1) >= 1.25;
     renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: false, powerPreference: 'high-performance' }); // opaque: nothing under the table needs to show through, and the browser need not blend a full-screen layer each frame // a slow machine, or built-in graphics on a sharp screen, skips edge smoothing: it costs about a third of the frame and shows little
     window.TW_aa = !low;
   } catch (e){ return false; }
@@ -2124,11 +2127,17 @@ async function init(host){
   const learned = window.TW_auto ? perfSaved() : null;
   if (learned && learned.tier < tier) tier = learned.tier; // known before anything is made, so the textures and the faces are made at the size this machine will use
   performance.mark('tw-i0');
-  await document.fonts.load("40px TWbrush", '東'); await document.fonts.load("40px TWserif", '1'); await document.fonts.load("600 40px TWdisplay", 'You 1'); await document.fonts.load("40px TWbody", 'a');
+  await Promise.all([
+    document.fonts.load("40px TWbrush", '東'), document.fonts.load("40px TWserif", '1'),
+    document.fonts.load("600 40px TWdisplay", 'You 1'), document.fonts.load("40px TWbody", 'a')
+  ]);
   const tick = async p => { if (window.TWprog) TWprog(p); await new Promise(r => setTimeout(r, 0)); };
   performance.mark('tw-fonts'); await tick(62);
+  helpersOn = !!settings.helpers;
   await buildAtlas(); performance.mark('tw-atlas');
   await tick(78);
+  // Upload the tile faces in a separate task before compiling the first frame.
+  if (!tier){ renderer.initTexture(atlasTex); await tick(81); }
   const tileGeometry = seg => {
     const layer = (height, y) => {
       const g = roundedBox(TW, height, TL, seg, .078).translate(0, y, 0);
@@ -2159,7 +2168,8 @@ async function init(host){
   scene.matrixAutoUpdate = hscene.matrixAutoUpdate = false;
   scene.matrixWorldAutoUpdate = false; hscene.matrixWorldAutoUpdate = false; // draw() brings the matrices up to date once, before the batches read them
   performance.mark('tw-build'); await tick(94);
-  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(Math.max(.75, learned.ts)); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (!tier && window.TW_auto && lowGuess()) setTableScale(.75); } // drawing in software: the moving table smaller from the start performance.mark('tw-tier');
+  ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(Math.max(.75, learned.ts)); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (!tier && window.TW_auto && lowGuess()) setTableScale(.75); } // drawing in software: the moving table smaller from the start
+  performance.mark('tw-tier');
   qHold = performance.now() + 1500;
   window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game' || tier === 0){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
   window.addEventListener('resize', resize);
@@ -2243,7 +2253,14 @@ async function deal(card){
     }
   }
 }
-function warmUp(){ setTimeout(() => window.requestIdleCallback ? requestIdleCallback(prewarm, { timeout: 2500 }) : prewarm(), 800); expo = .0; expoT = 1; expoK = 1.5; booting = false; if (ok){ renderer.toneMappingExposure = .02; wake(); } }
+function warmUp(){
+  setTimeout(() => window.requestIdleCallback ? requestIdleCallback(prewarm, { timeout: 2500 }) : prewarm(), 800);
+  // The loading screen already fades out. Leave the static Low title at full
+  // brightness instead of redrawing the whole table for a second fade.
+  expo = tier && !reduced() ? 0 : 1;
+  expoT = 1; expoK = 1.5; booting = false;
+  if (ok){ renderer.toneMappingExposure = Math.max(.02, expo); wake(); }
+}
 function pushTo(pi, amt = 1){
   swellT = 1; wake(); // every win: the lamp warms and the hand gets its stage, whether or not the camera moves
   if (reduced()) return;
