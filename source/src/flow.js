@@ -178,7 +178,7 @@ function handCard(){
       setTimeout(resolve, 220);
     };
     const timer = setTimeout(finish, readMs(txt) + 600 + (meet ? 3500 : 0));
-    if (S.mode === 'play' && S.handNo === 0){
+    if (S.mode === 'play'){
       el.insertAdjacentHTML('beforeend', '<button class="tbtn prime" style="margin-top:14px">Deal the tiles</button>');
       const button = el.querySelector('button');
       button.addEventListener('click', finish, { once: true });
@@ -214,7 +214,10 @@ async function playHand(st){
       else if (so.win) action = { type:'win' };
       else if (so.kongs.length) action = { type:'kong', t:so.kongs[0] };
       else if (turn === 0 && window.TW_coached) action = (c => ({ type:'discard', id: pickDiscardTile(0, (Math.random() < window.TW_coached ? c[0] : c[Math.min(c.length - 1, 1 + Math.floor(Math.random() * 2))]).t) }))(analyzeDiscards(0, { defend: S.diff >= 1 })); // test: a new player who follows the coach some of the time
-      else action = { type:'discard', id: turn !== 0 && gentleTable() && p.drawnId != null && p.hand.some(x => x.id === p.drawnId) && rnd() < .3 ? p.drawnId : botDiscard(turn) };
+      else {
+        action = { type:'discard' };
+        action.id = turn !== 0 && gentleTable() && p.drawnId != null && p.hand.some(x => x.id === p.drawnId) && rnd() < .3 ? p.drawnId : botDiscard(turn, action);
+      }
       await sleep((needDraw ? think * .55 : think) * botTempo(turn, action));
     }
     if (action.type === 'win') return endWin(turn, true, { kongDraw, lastTile: S.wall.length === 0, winId: p.drawnId });
@@ -279,14 +282,20 @@ async function resolveClaims(from, d, mine){
 /* ---------------- the computer players: same rules, different temper ----------------
    Bold players push for the win when close even if someone looks dangerous; careful ones fold.
    They take a beat longer on hard choices and throw a fresh useless tile almost at once, the way people do. */
-function botDiscard(pi){
+function botDiscard(pi, action){
   const p = S.players[pi], g = gentleThrow(pi); if (g != null) return g;
   if (S.diff === 0 || S.mode === 'tut' || S.mode === 'lesson' || window.TW_v8ai) return aiDiscard(pi); // TW_v8ai: test switch for the rules check against v8
   const greedy = analyzeDiscards(pi, { flush: p.style === 'flush' });
-  if (greedy[0] && greedy[0].sh === 0 && threatSeats(pi).length){
+  // The tempo check uses plain scores, so reuse only an unweighted analysis.
+  if (p.style !== 'flush') action.choices = greedy;
+  const threatened = threatSeats(pi).length > 0;
+  if (greedy[0] && greedy[0].sh === 0 && threatened){
     const push = p.style === 'quick' ? .7 : p.style === 'flush' ? .45 : .12;
     if (rnd() < push) return pickDiscardTile(pi, greedy[0].t);
   }
+  // Without threats the defensive scores equal the greedy scores. Easy seats
+  // still need aiDiscard's random pick, including on mixed-difficulty tables.
+  if (!threatened && (p.diff ?? S.diff) !== 0) return pickDiscardTile(pi, greedy[0].t);
   return aiDiscard(pi);
 }
 function botTempo(pi, action){
@@ -296,7 +305,7 @@ function botTempo(pi, action){
   if (action.type === 'kong') return 1.2 * st;
   const x = p.hand.find(h => h.id === action.id);
   if (x && x.id === p.drawnId && (x.t >= 27 || countsOf(p.hand)[x.t] === 1)) return .65 * st; // drew it, does not want it
-  const c = analyzeDiscards(pi, {}), close = c.length > 1 && c[0].sh === c[1].sh && Math.abs(c[0].score - c[1].score) < 12;
+  const c = action.choices || analyzeDiscards(pi, {}), close = c.length > 1 && c[0].sh === c[1].sh && Math.abs(c[0].score - c[1].score) < 12;
   return (close ? 1.45 : 1) * st * (.85 + Math.random() * .3);
 }
 

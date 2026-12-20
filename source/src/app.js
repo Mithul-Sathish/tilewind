@@ -412,6 +412,7 @@ function renderHome(quiet, delay = 0){
       <button class="gb big red ${resume ? 'two' : ''}" id="hPlay" style="--i:2"><span style="display:flex;gap:12px;align-items:center">${ICON.play}${r ? 'Continue' : 'Play'}</span>${resume ? `<small class="resume">${resume}</small>` : ''}</button>
       <div class="trio" style="--i:3">
         <button class="ibl" id="hHow"><span class="ib">${ICON.help}</span>How to play</button>
+        <button class="ibl" id="hChallenge">Tile Challenge</button>
         ${NET.onlineURL() ? `<button class="ibl" id="hOnline"><span class="ib ${NET.onlineSaved() ? 'lit' : ''}">${ICON.globe}</span>${NET.onlineSaved() ? 'Your table' : 'Online'}</button>` : ''}
         <button class="ibl" id="hFriends"><span class="ib ${atTable ? 'lit' : ''}">${ICON.friends}</span>${atTable ? 'Your table' : 'Friends'}</button>
         <button class="ibl" id="hSet"><span class="ib">${ICON.gear}</span>Settings</button>
@@ -424,6 +425,7 @@ function renderHome(quiet, delay = 0){
   if (!quiet){ void hs.offsetWidth; hs.classList.add('home-in'); }
   // the very first Play starts the short lesson (it has a Skip button), then the guided first hand
   $('#hPlay').onclick = () => { arm(); if (!profile.tut){ firstPlay(); if (!profile.lessonDone) startLesson(true); else startGame('tut'); return; } firstPlay(); playOrResume(); };
+  $('#hChallenge').onclick = openChallenge;
   $('#hHow').onclick = () => { arm(); lessonIdx = 0; openBook('rules'); };
   $('#hFriends').onclick = () => { arm(); openFriends(); };
   if ($('#hOnline')) $('#hOnline').onclick = () => { arm(); openOnline(); };

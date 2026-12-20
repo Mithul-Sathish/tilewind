@@ -14,7 +14,7 @@ const { chromium } = require('playwright');
       // finish during capture can interrupt the browser's frame on a replay.
       await page.waitForFunction(() => !document.getAnimations().some(a =>
         a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)));
-      await page.screenshot({ path: process.argv[3] + '/' + name + '.png' });
+      await page.screenshot({ timeout: 120000, path: process.argv[3] + '/' + name + '.png' });
     };
     page.on('pageerror', e => errors.push(e.message));
     // This daily deal gives Kai a winning hand if the first throw is the 7 of Dots.

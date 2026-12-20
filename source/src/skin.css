@@ -776,3 +776,60 @@ body.athome #veil::before{background:rgba(10,6,3,.16)}
   #strip.preview #coach > span{padding:4px 7px}
   #strip.preview #ctl{grid-area:2/2}
 }
+
+/* Tile Challenge */
+#screen-home .trio:has(#hChallenge){flex-wrap:wrap;max-width:min(620px,calc(100vw - 32px));row-gap:4px}
+#screen-home .trio:has(#hChallenge) .ibl{padding:10px 13px;min-height:42px;letter-spacing:.1em;white-space:nowrap}
+#screen-home .trio #hChallenge{color:#ffdf99;background:#53391c;border:0;border-radius:6px;box-shadow:inset 0 0 0 1px #cfa966;text-shadow:none}
+#screen-home .trio #hChallenge + .ibl{border-left:none}
+#screen-home .trio #hChallenge:is(:hover,:focus-visible){background:#ffdf99;color:#34210c}
+@media (max-width:680px){
+  #screen-home .trio:has(#hChallenge){background:rgba(18,12,7,.9);border-radius:6px}
+  #screen-home .trio:has(#hChallenge) .ibl{padding:9px 7px;font:600 14px/1.15 var(--body);text-transform:none;letter-spacing:0}
+}
+.challenge.paper{
+  --given:min(14vw,10vh,78px);
+  display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;
+  width:min(550px,94vw);max-height:100%;overflow:auto;overscroll-behavior:contain;
+  gap:clamp(8px,1.6vh,14px);padding:16px clamp(16px,4vw,28px) 24px;text-align:center
+}
+/* The last row holds its place while the Next button is hidden. */
+.challenge:has(.ch-options){grid-template-rows:repeat(7,max-content) 46px}
+.challenge header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.challenge h2{margin:0;font:600 clamp(24px,6vw,30px)/1.1 var(--display)}
+.ch-close{width:44px;height:44px;border:0;border-radius:50%;background:#e5d7b9;color:var(--walnut);font:400 30px/1 sans-serif}
+.ch-close:is(:hover,:focus-visible){background:var(--walnut);color:var(--cream)}
+.ch-progress{display:flex;gap:6px}
+.ch-progress i{height:7px;flex:1;border-radius:4px;background:#d9c9a9}
+.ch-progress .done{background:#216548}
+.ch-progress .current{background:var(--gold);box-shadow:inset 0 0 0 1px #915e18}
+.ch-step{font:700 15px/1.25 var(--body);color:#932c23}
+.challenge h3{margin:0;min-height:2.3em;display:grid;place-content:center;font:600 clamp(21px,4vw,24px)/1.15 var(--display);text-wrap:balance}
+.ch-given{display:flex;align-items:center;justify-content:center;gap:4px;padding:13px 5px;border-radius:10px;background:linear-gradient(#164539,#216050);box-shadow:inset 0 0 0 3px #10372d,inset 0 0 0 4px var(--gilt)}
+.ch-given .tile{--w:var(--given)}
+.ch-gap{display:grid;place-items:center;width:var(--given);aspect-ratio:3/4;border:2px dashed #f7d992;border-radius:10%;background:#133a31;color:#ffe3a7;font:600 calc(var(--given)*.67)/1 var(--display)}
+.ch-options,.ch-actions{display:flex;align-items:center;justify-content:center;gap:clamp(9px,3vw,18px)}
+.ch-option{position:relative;display:grid;place-items:center;width:min(25vw,114px);padding:10px 0;border:2px solid #ba9a60;border-radius:11px;background:#fffaee;box-shadow:0 4px 0 #ac8d56,0 5px 9px #55371c24}
+.ch-option .tile{--w:min(18vw,11vh,82px)}
+.ch-option:not(:disabled):is(:hover,:focus-visible){border-color:#8b5817;background:#ffe4a6}
+.ch-option:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 #ac8d56}
+.ch-option:disabled{cursor:default}
+.ch-option.right,.ch-option.wrong{border-color:var(--mark);box-shadow:0 4px 0 var(--mark)}
+.ch-option.right{--mark:#175d40;background:#d9efce}
+.ch-option.wrong{--mark:#a22d24;background:#fee1d4}
+.ch-option:is(.right,.wrong)::after{position:absolute;top:-8px;right:-5px;width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:var(--mark);color:white;font:700 18px/1 sans-serif}
+.ch-option.right::after{content:"✓"}
+.ch-option.wrong::after{content:"×"}
+.ch-note{margin:0;display:grid;place-content:center;min-height:2.6em;font:400 17px/1.3 var(--body);color:#49331b;text-wrap:balance}
+.challenge:has(.right) .ch-note{color:#165236;font-weight:700}
+.challenge .ch-next{justify-self:center;min-width:min(224px,100%)}
+.ch-actions{flex-wrap:wrap}
+@media (max-width:480px){
+  .ch-note{min-height:3.9em;font-size:16px}
+  .ch-actions .tbtn{padding-inline:12px;font-size:16px}
+}
+@media (max-height:560px){
+  .challenge.paper{gap:6px;padding-block:10px 17px}
+  .challenge h3{min-height:0;font-size:19px}
+  .ch-note{font-size:15px}
+}

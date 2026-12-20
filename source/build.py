@@ -44,7 +44,7 @@ js += "const FONT_CSS = " + repr(re.sub(r"@font-face\{[^}]*font-style:italic[^}]
 js += ""
 js = js
 js += "const ICON = " + json.dumps({k: icon(k) for k in ICONS}) + ";\n"
-js += names + src('meta.js') + src('faces.js') + src('sound.js') + core + src('view3d.js') + src('flow.js') + src('app.js') + src('more.js') + src('goals.js') + src('lesson.js') + src('net.js') + src('netui.js') + src('online.js') + src('rules.js') + src('skin.js') + src('credits.js') + (src('cmg.js') if CMG else '')
+js += names + src('meta.js') + src('faces.js') + src('sound.js') + core + src('view3d.js') + src('flow.js') + src('app.js') + src('challenge.js') + src('more.js') + src('goals.js') + src('lesson.js') + src('net.js') + src('netui.js') + src('online.js') + src('rules.js') + src('skin.js') + src('credits.js') + (src('cmg.js') if CMG else '')
 js += """
 /* ---------------- boot ---------------- */
 (async () => {

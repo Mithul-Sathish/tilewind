@@ -2253,7 +2253,7 @@ async function deal(showCard){
     // the last hand goes down into the table, all at once
     if (out){ dealPhase = 'wash'; lastHandKey = null; render(); await pause(fast ? 260 : 360); }
     // Clear the previous hand immediately, but let the player read the opening card before dealing.
-    if (card && S.mode === 'play' && S.handNo === 0){ await card; if (my !== token) throw ABORT; }
+    if (card && S.mode === 'play'){ await card; if (my !== token) throw ABORT; }
     lastHandKey = null;
     if (!fast){
       // One tap finishes the whole deal. Keep the opening card and the
@@ -2266,7 +2266,7 @@ async function deal(showCard){
           hurry();
         };
         button.onclick = finishDeal; button.hidden = false;
-        if (card && S.handNo === 0) button.focus({ preventScroll: true });
+        if (card) button.focus({ preventScroll: true });
       }
       dealPhase = 1;
       if (out) sync(); else render();

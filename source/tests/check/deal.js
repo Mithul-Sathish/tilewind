@@ -23,8 +23,20 @@ const { chromium } = require('playwright');
     const opening = await page.evaluate(() => TW_api.handOrder().ids);
     assert.equal(opening.length, 13);
     await deal.click();
-    await finish.waitFor();
-    await finish.click({ timeout: 5000 });
+    // The button only lives for the deal. Waiting for several stable WebGL
+    // frames can outlast it on a software renderer. Hit-test the visible center
+    // and verify the click reached the button while the deal was still active.
+    const point = await page.waitForFunction(() => {
+      const b = document.getElementById('finishDeal');
+      if (b.hidden) return false;
+      const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (document.elementFromPoint(x, y) !== b) return false;
+      b.addEventListener('click', () => { window.clickedDuringDeal = TW_api.V.dealing(); }, { capture: true, once: true });
+      return { x, y };
+    }, null, { polling: 25 });
+    const { x, y } = await point.jsonValue();
+    await page.mouse.click(x, y);
+    assert.equal(await page.evaluate(() => window.clickedDuringDeal), true);
     await page.waitForFunction(() => {
       const s = TW_state(), me = s.players[0];
       return s.ui.mode === 'discard' && !TW_api.V.dealing() && me.hand.length === 14 && me.hand.every(x => {
