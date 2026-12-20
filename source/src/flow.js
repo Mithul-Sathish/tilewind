@@ -89,26 +89,35 @@ function setupHand(){
 /* ---------------- saving: a match is always exactly where you left it ---------------- */
 function saveResume(loop){
   if (autotest || S.mode !== 'play') return;
-  const o = { v:2, loop, dealer:S.dealer, handNo:S.handNo, totalHands:S.totalHands, diff:S.diff, matchXp:S.matchXp, wall:S.wall, roundWind:S.roundWind,
-    slot:[...S.slot], rs:S.rs, fed:S.fed, lastDiscard:S.lastDiscard, wasReady:S.wasReady, elapsed: Date.now() - S.started, order:S.order, recent:S.recent,
+  const o = { v:2, loop, dealer:S.dealer, handNo:S.handNo, totalHands:S.totalHands, diff:S.diff, matchXp:S.matchXp, rank0:S.rank0, wall:S.wall, roundWind:S.roundWind,
+    slot:[...S.slot], rs:S.rs, fed:S.fed, lastDiscard:S.lastDiscard, newest:S.newest, wasReady:S.wasReady, everReady:S.everReady, introShown:S.introShown,
+    dealt:loop.opening ? [...S.dealt] : undefined, elapsed: Date.now() - S.started, order:S.order, recent:S.recent,
     players: S.players.map(p => ({ name:p.name, style:p.style, score:p.score, hand:p.hand, melds:p.melds, discards:p.discards, flowers:p.flowers, drawnId:p.drawnId })) };
   try { localStorage.setItem(RKEY, JSON.stringify(o)); } catch(e){}
 }
 function saveBetween(){
   if (autotest || S.mode !== 'play') return;
-  const o = { v:2, next:true, dealer:(S.dealer + 1) % 4, handNo:S.handNo + 1, totalHands:S.totalHands, diff:S.diff, matchXp:S.matchXp, elapsed: Date.now() - S.started,
+  const o = { v:2, next:true, dealer:(S.dealer + 1) % 4, handNo:S.handNo + 1, totalHands:S.totalHands, diff:S.diff, matchXp:S.matchXp, rank0:S.rank0, elapsed: Date.now() - S.started,
     players: S.players.map(p => ({ name:p.name, style:p.style, score:p.score })) };
   try { localStorage.setItem(RKEY, JSON.stringify(o)); } catch(e){}
 }
 function clearResume(){ try { localStorage.removeItem(RKEY); } catch(e){} }
-function peekResume(){ const r = load(RKEY); return r && r.v === 2 && r.handNo < r.totalHands ? r : null; }
+function peekResume(){
+  const r = load(RKEY);
+  if (!r || r.v !== 2 || !(r.handNo >= 0 && r.handNo < r.totalHands) || !Array.isArray(r.players) || r.players.length !== 4) return null;
+  if (!r.next && (!r.loop || !r.players[r.loop.turn] || !Array.isArray(r.wall) || !Array.isArray(r.slot))) return null;
+  return r;
+}
 function restore(r){
   newMatch({ mode:'play' });
-  Object.assign(S, { dealer:r.dealer, handNo:r.handNo, totalHands:r.totalHands, diff:r.diff, matchXp:r.matchXp || 0, started: Date.now() - (r.elapsed || 0) });
+  Object.assign(S, { dealer:r.dealer, handNo:r.handNo, totalHands:r.totalHands, diff:r.diff, matchXp:r.matchXp || 0, rank0:r.rank0 ?? S.rank0, started: Date.now() - (r.elapsed || 0) });
   r.players.forEach((q, i) => Object.assign(S.players[i], q, { isHuman: i === 0 }, i ? { name: charOf(i).short } : {})); // older saves said Left, Right, Across
   if (!r.next){
-    Object.assign(S, { wall:r.wall, roundWind:r.roundWind, slot:new Map(r.slot), rs:r.rs, fed:r.fed || [], lastDiscard:null, wasReady:false, slotKey:(S.slotKey || 0) + 1, reveal:null, groups:null, revealN:0, tutStep:0, order: r.order || null, recent: r.recent || [] });
-    // a discard still lying in front of its thrower was not yet resolved: the loop replays from before that turn
+    // Each snapshot starts before a draw (or after a claim). The last discard
+    // belongs to the preceding turn, so show it without asking for claims again.
+    Object.assign(S, { turn:r.loop.turn, wall:r.wall, roundWind:r.roundWind, slot:new Map(r.slot), dealt:r.dealt && new Map(r.dealt), rs:r.rs, fed:r.fed || [],
+      lastDiscard:r.lastDiscard || null, newest:r.newest || null, wasReady:!!r.wasReady, everReady:!!(r.everReady || r.wasReady), introShown:!!r.introShown,
+      slotKey:1, reveal:null, groups:null, revealN:0, tutStep:0, order:r.order || null, recent:r.recent || [] });
   }
 }
 function startGame(mode = 'play'){
@@ -139,12 +148,19 @@ async function runMatch(loop){
   const my = token;
   try {
     while (true){
-      if (!loop){
-        setupHand();
+      if (!loop || loop.opening){
+        if (!loop){
+          setupHand();
+          // Save before the card. On reload replay the deal from the saved
+          // packets, without shuffling or drawing a second time.
+          saveResume({ turn:S.dealer, needDraw:true, kongDraw:false, opening:true });
+        }
+        loop = null;
         if (S.mode === 'net'){ await NET.newHand(); S.netDeal = true; NET.pushNow(); }
         showScreen('game');
         // Create the card after any between-hand ad has finished.
-        fpsStart('deal'); await V.deal(handCard); fpsStop('deal'); S.netDeal = false;
+        fpsStart('deal'); await V.deal(handCard); if (my !== token) return;
+        fpsStop('deal'); S.netDeal = false;
       } else { if (S.mode === 'net') await NET.newHand(); showScreen('game'); }
       render();
       const r = await playHand(loop); loop = null;
@@ -187,10 +203,12 @@ function handCard(){
   });
 }
 async function playHand(st){
+  const my = token;
   let turn = st ? st.turn : S.dealer, needDraw = st ? st.needDraw : true, kongDraw = st ? st.kongDraw : false;
   if (!st && !autotest && !profile.viewTip && S.mode === 'play' && !(profile.intro >= 1 && profile.intro <= 3)){ profile.viewTip = true; save(); say('Tip: press and hold any tile to see what it is.', 0, { keep: true }); }
   if (!st && !autotest) await introIdea(); // hands two to four open with one new idea, before anyone moves
   while (true){
+    if (my !== token) throw ABORT;
     const p = S.players[turn];
     S.turn = turn;
     S.resumeAt = { turn, needDraw, kongDraw }; saveResume(S.resumeAt); if (S.mode === 'net') NET.saveBackup(S.resumeAt);
@@ -202,7 +220,7 @@ async function playHand(st){
       if (p.isHuman) noteNew(tile.id);
       if (p.isHuman) snd('draw'); else if (S.mode === 'net') NET.fx('snd', { sk: 'draw' }, turn);
       render();
-      if (!p.isHuman && !NET.live(turn)){ await sleep(think * .45); await V.whenLanded(tile.id, 700); } // the drawn tile is in the hand before it can be thrown
+      if (!p.isHuman && !NET.live(turn)){ await sleep(think * .45); await V.whenLanded(tile.id, 700); if (my !== token) throw ABORT; } // the drawn tile is in the hand before it can be thrown
     } else render();
     const so = selfOptions(turn, needDraw);
     let action;
@@ -238,6 +256,7 @@ async function playHand(st){
     if (S.mode === 'tut' && p.isHuman && S.wasReady) await tutSay('You need the 6 or 9 of Bamboo to make a run with your 7 and 8. The red numbers show how many copies could still turn up.', 'ghosts', [24, 25]);
     // nothing moves while the tile is in the air; then it is held still long enough to read
     await Promise.race([V.whenLanded(d.id), new Promise(r => setTimeout(r, autotest ? 0 : 650))]);
+    if (my !== token) throw ABORT; // a new match can start while this tile is in flight
     let mine = undefined;
     if (S.mode === 'net') await sleep((p.isHuman || NET.live(turn) ? 200 : pace().hold) / pace().f);
     else if (!p.isHuman && callLevel() === 'expert' && !autotest && S.players[0].isHuman && S.mode !== 'tut' && S.mode !== 'lesson') mine = await expertWindow(turn, d);
@@ -787,8 +806,9 @@ async function finishHand(w){
         const open = THEMES.filter(themeOpen); if (open.length > before && !news.some(n => /^New table/.test(n))) news.push('New table: ' + open[open.length - 1].name + '. Find it in the Collection.');
       }
       if (S.mode === 'play') clearResume();
-    } else saveBetween();
+    }
     const r0 = rankInfo().i; profile.xp += w.gain; S.matchXp += w.gain;
+    if (!last) saveBetween();
     if (rankInfo().i > r0) news.push('New rank: ' + rankInfo().name + '.');
     save();
   }

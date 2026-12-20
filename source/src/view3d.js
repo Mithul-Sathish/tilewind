@@ -170,18 +170,19 @@ async function buildAtlas(){
   if (small){ CW = 256; CH = 340; }
   else if (tier === 2 && renderer.capabilities.maxTextureSize >= 8192){ CW = 768; CH = 1020; }
   AW = CW * COLS; AH = CH * 6;
-  const c = document.createElement('canvas'); c.width = AW; c.height = AH;
-  // Low reuses this art for 42 small PNGs. Keep it CPU-readable so a pixel
-  // sample or PNG export never has to wait for the 3D table to finish drawing.
-  const g = c.getContext('2d', { willReadFrequently: small }); g.fillStyle = IVORY; g.fillRect(0, 0, AW, AH);
+  // Paint the unnumbered art once on its permanent canvas. The table
+  // texture is composed from it, saving a full atlas copy at startup.
+  atlasBase = document.createElement('canvas'); atlasBase.width = AW; atlasBase.height = AH;
+  const g = atlasBase.getContext('2d', { willReadFrequently: small });
+  g.fillStyle = IVORY; g.fillRect(0, 0, AW, AH);
   // all 42 faces in one SVG, so the lettering fonts are read once rather than 42 times (this was most of the load time)
   const cellsF = [];
   for (let t = 0; t < 42; t++) cellsF.push(`<svg x="${(t % COLS) * CW}" y="${Math.floor(t / COLS) * CH}" width="${CW}" height="${CH}" viewBox="0 0 200 266" preserveAspectRatio="none"><rect width="200" height="266" fill="${IVORY}"/>${faceArt(t)}</svg>`);
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${AW}" height="${AH}" viewBox="0 0 ${AW} ${AH}"><style>${FONT_CSS}</style>${cellsF.join('')}</svg>`);
-  await img.decode();
-  g.filter = 'saturate(1.25) contrast(1.06)'; g.drawImage(img, 0, 0); g.filter = 'none';
-  atlasBase = document.createElement('canvas'); atlasBase.width = AW; atlasBase.height = AH; atlasBase.getContext('2d', { willReadFrequently: small }).drawImage(c, 0, 0);
+  const artReady = img.decode();
+  const c = document.createElement('canvas'); c.width = AW; c.height = AH;
+  c.getContext('2d', { willReadFrequently: small });
   atlasTex = new T3.CanvasTexture(c); atlasTex.colorSpace = T3.SRGBColorSpace; atlasTex.anisotropy = aniso(true);
   bumpSmall = small; bumpTex = new T3.CanvasTexture(document.createElement('canvas')); bumpTex.anisotropy = atlasTex.anisotropy;
   window.TW_atlas = c;
@@ -195,7 +196,8 @@ async function buildAtlas(){
   }
   helperImg = new Image();
   helperImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${AW}" height="${AH}" viewBox="0 0 ${AW} ${AH}"><style>${FONT_CSS} text{font-variant-numeric:lining-nums;font-feature-settings:"lnum"}</style>${cells.join('')}</svg>`);
-  try { await helperImg.decode(); } catch(e){ helperImg = null; }
+  await Promise.all([artReady, helperImg.decode().catch(() => { helperImg = null; })]);
+  g.filter = 'saturate(1.25) contrast(1.06)'; g.drawImage(img, 0, 0); g.filter = 'none';
   composeAtlas(helpersOn);
 }
 /* Tile helpers: a number in the corner of every suit tile and a letter on every wind, printed into the face itself
@@ -627,7 +629,7 @@ const typeOf = id => TY[id];
 function retype(id, t){
   if (t == null || t < 0 || TY[id] === t) return; TY[id] = t;
   const o = tiles[id]; if (o){ tableTilesDirty = true; o.t = t; o.face.geometry = faceGeos[t]; }
-  const h = hand.get(id); if (h){ h.t = t; h.face.geometry = faceGeos[t]; }
+  const h = hand.get(id); if (h){ rackTilesDirty = true; h.t = t; h.face.geometry = faceGeos[t]; }
 }
 function resetTypes(){ for (let id = 0; id < 144; id++) retype(id, typeOf0(id)); }
 function makeTileMesh(t, batched = false){
@@ -646,9 +648,9 @@ function makeTileMesh(t, batched = false){
 /* ---------- every tile in one draw: the bodies, the faces and the contact shadows each go to the GPU as a single
    instanced draw (three for the bodies' ivory, back and seam), not one draw per tile. 700 draws a frame became 5. ---------- */
 let mainB = null, handB = null;
-// A rack hover or drag can animate for many frames while the table stands
-// still. Repack its instances only after layout, type, visibility or pose changes.
-let tableTilesDirty = true;
+// The table and the rack move independently. Repack each batch only after
+// its layout, type, visibility or pose changes.
+let tableTilesDirty = true, rackTilesDirty = true;
 // The rack uses the same ink and ivory as the table. Selection lifts the tile and adds a rim.
 function instFace(){
   const out = M.face.clone();
@@ -671,6 +673,13 @@ function makeBatch(sc, shadows, geo){
   for (const m of [body, face, B.sh]) if (m){ m.frustumCulled = false; m.count = 0; sc.add(m); }
   return B;
 }
+// Both batches have space for 144 tiles, but the rack usually needs only 14.
+// Three.js r158 takes an update range in array elements, starting at zero.
+function uploadInstances(attribute, count){
+  if (!count) return;
+  attribute.updateRange.count = count * attribute.itemSize;
+  attribute.needsUpdate = true;
+}
 function fillBatch(B, list){
   const mA = B.body.instanceMatrix.array, fA = B.aFace.array, sA = B.sh && B.sh.instanceMatrix.array;
   let k = 0, j = 0;
@@ -685,8 +694,10 @@ function fillBatch(B, list){
     const t = o.t; fA[k * 2] = (t % COLS) * CW / AW; fA[k * 2 + 1] = -Math.floor(t / COLS) * CH / AH;
     k++;
   }
-  B.body.count = B.face.count = k; B.body.instanceMatrix.needsUpdate = true; B.aFace.needsUpdate = true;
-  if (sA){ B.sh.count = j; B.sh.instanceMatrix.needsUpdate = true; }
+  B.body.count = B.face.count = k;
+  uploadInstances(B.body.instanceMatrix, k);
+  uploadInstances(B.aFace, k);
+  if (sA){ B.sh.count = j; uploadInstances(B.sh.instanceMatrix, j); }
 }
 function newState(o){
   // apply() owns these transforms. Leave settled tiles and their shadows alone.
@@ -842,7 +853,7 @@ function apply(o){
       o.shadow.scale.multiplyScalar(lift < .9 ? 1 + lift * .3 : 1.27 * (2.6 - lift) / 1.7); // grows in as a tile comes down, never pops
       o.shadow.updateMatrix();
     }
-  }
+  } else rackTilesDirty = true;
 }
 let landClock = 0;
 function landed(o){
@@ -852,7 +863,7 @@ function landed(o){
 }
 function handOver(o){ // your tile leaves the rack: the table takes it over where it is on the screen
   const pm = o.pendingMain, h = hand.get(o.id); o.pendingMain = null;
-  if (h && h.g.visible){ fromHandToMain(h, o); h.g.visible = false; h.active = false; h.tgt = null; h.tw = null; }
+  if (h && h.g.visible){ fromHandToMain(h, o); rackTilesDirty = true; h.g.visible = false; h.active = false; h.tgt = null; h.tw = null; }
   o.g.visible = !pm.hide; o.tgt = null; o.where = 'main'; o.zone = pm.zone;
   setTarget(o, pm.pose, pm.opts);
 }
@@ -1172,6 +1183,9 @@ function frame(now){
   if (driftOnly && !needFrame && now - lastDraw < 31){ requestAnimationFrame(frame); return; }
   // a machine that cannot hold 60 draws an even 30 instead of a ragged 40: every other screen refresh
   if (fps30 && now - lastDraw < 24 && !window.TW_fast){ requestAnimationFrame(frame); return; }
+  // This draw satisfies the pending wake. Only a new wake during the frame
+  // or ongoing motion should request another full redraw.
+  needFrame = false;
   lastDraw = now;
   // time runs by the clock: a slow frame moves everything further, nothing goes into slow motion. Eases take the whole step;
   // the springs (camera, look, push, settle) take it in pieces of a thirtieth of a second, so they stay steady
@@ -1363,7 +1377,11 @@ function draw(moving){
     renderer.render(scene, cam);
     renderer.setScissorTest(false);
   }
-  if (handH > 0){ hscene.updateMatrixWorld(); fillBatch(handB, hand.values()); renderer.clearDepth(); renderer.shadowMap.needsUpdate = sh; renderer.render(hscene, hcam); }
+  if (handH > 0){
+    hscene.updateMatrixWorld();
+    if (rackTilesDirty){ fillBatch(handB, hand.values()); rackTilesDirty = false; }
+    renderer.clearDepth(); renderer.shadowMap.needsUpdate = sh; renderer.render(hscene, hcam);
+  }
 }
 /* a slow machine draws the table at a lower resolution only while something moves, then stretches it to the screen.
    The frame where everything comes to rest is drawn in full, and the rack is always drawn in full, so every tile you
@@ -1549,7 +1567,7 @@ function pathOf(z0, z1){
   return 'lift';
 }
 function sync(){
-  tableTilesDirty = true;
+  tableTilesDirty = rackTilesDirty = true;
   if (!ok || mode !== 'game' || !S || !S.slot) return;
   const want = new Map(); // id -> {where, zone, pose, snd, wait, dwell}
   const key = S.handNo + ':' + S.dealer + ':' + S.slotKey;
@@ -1851,6 +1869,7 @@ function pick(ev){
 /* ---------- home: a still life on the table. Coming back from a hand, every tile travels home ---------- */
 let fixIn = 0, fixT = 0;
 function stillLife(first){
+  rackTilesDirty = true;
   const show = new Map();
   const picks = [[36, -3.1, .4, -14], [72, -1.95, .1, -6], [124, -.8, 0, 0], [128, .37, .05, 6], [108, 1.55, .2, 12], [16, 2.75, .55, 18]];
   for (const [id, x, z, a] of picks) show.set(id, { x, y: LIE, z: z + 1, rx: 0, ry: -a * DEG, rz: 0, sc: 1 });
@@ -2124,25 +2143,42 @@ function renderTileImages(n = 42){
 
 /* ---------- start ---------- */
 async function init(host){
-  try {
-    canvas = document.createElement('canvas'); canvas.id = 'gl'; host.appendChild(canvas);
-    const qs = new URLSearchParams(location.search).get('q'), qset = (typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto') ? +settings.quality : null;
-    // A known Low device needs no second WebGL context to decide on antialiasing.
-    const g0 = lowGuess('') && qs == null && qset == null ? '' : gpuName(); softGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(g0); const aa = new URLSearchParams(location.search).get('aa'), low = aa != null ? aa === '0' : qs != null ? +qs === 0 : qset != null ? qset === 0 : lowGuess(g0) || isWeak(g0) && (devicePixelRatio || 1) >= 1.25;
-    renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: false, powerPreference: 'high-performance' }); // opaque: nothing under the table needs to show through, and the browser need not blend a full-screen layer each frame // a slow machine, or built-in graphics on a sharp screen, skips edge smoothing: it costs about a third of the frame and shows little
-    window.TW_aa = !low;
-  } catch (e){ return false; }
-  renderer.outputColorSpace = T3.SRGBColorSpace; renderer.toneMapping = T3.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T3.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.autoClear = false;
-    W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(W, H, false);
-  { const q = (typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto') ? +settings.quality : null, u = new URLSearchParams(location.search).get('q'); tier = u != null ? +u : q != null ? q : detectTier(); window.TW_auto = u == null && q == null; }
-  const learned = window.TW_auto ? perfSaved() : null;
-  if (learned && learned.tier < tier) tier = learned.tier; // known before anything is made, so the textures and the faces are made at the size this machine will use
-  performance.mark('tw-i0');
-  await Promise.all([
+  // Request all four embedded fonts while WebGL chooses and creates its context.
+  const fonts = Promise.all([
     document.fonts.load("40px TWbrush", '東'), document.fonts.load("40px TWserif", '1'),
     document.fonts.load("600 40px TWdisplay", 'You 1'), document.fonts.load("40px TWbody", 'a')
   ]);
+  const params = new URLSearchParams(location.search), aa = params.get('aa'), q = params.get('q');
+  const manual = q != null ? +q : typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto' ? +settings.quality : null;
+  try {
+    canvas = document.createElement('canvas'); canvas.id = 'gl'; host.appendChild(canvas);
+    // Only probe a second context when the GPU could change the antialiasing decision.
+    let low = aa != null ? aa === '0' : manual != null ? manual === 0 : lowGuess('');
+    if (aa == null && manual == null && !low){
+      const gpu = gpuName();
+      low = lowGuess(gpu) || isWeak(gpu) && (devicePixelRatio || 1) >= 1.25;
+    }
+    renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: false, powerPreference: 'high-performance' });
+    window.TW_aa = !low;
+  } catch (e){
+    fonts.catch(() => {}); // no font consumer if WebGL failed
+    return false;
+  }
+  renderer.outputColorSpace = T3.SRGBColorSpace; renderer.toneMapping = T3.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T3.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.autoClear = false;
+  W = innerWidth; H = innerHeight;
+  window.TW_auto = manual == null;
+  if (window.TW_auto) tier = detectTier();
+  else {
+    tier = manual;
+    // Keep the manual resolution policy, including the software renderer cap.
+    const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+    softGL = !!ext && /SwiftShader|llvmpipe|Software|Basic Render/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+  }
+  const learned = window.TW_auto ? perfSaved() : null;
+  if (learned && learned.tier < tier) tier = learned.tier; // size textures for the learned setting
+  performance.mark('tw-i0');
+  await fonts;
   const tick = async p => { if (window.TWprog) TWprog(p); await new Promise(r => setTimeout(r, 0)); };
   performance.mark('tw-fonts'); await tick(62);
   helpersOn = !!settings.helpers;

@@ -9,19 +9,33 @@ const { chromium } = require('playwright');
     const page = await browser.newPage({ viewport: { width: 800, height: 600 }, reducedMotion: 'no-preference' });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.addInitScript(() => localStorage.setItem('tilewind.v1', JSON.stringify({
-      tut: true, asked: true, kind: 'casual', intro: 4, metChars: true, seenSeat: true,
-      settings: { length: 4, oneTap: true, coach: 1, calls: 'standard', difficulty: 1 }
-    })));
-    await page.goto(pathToFileURL(process.argv[2]).href);
-    await page.waitForFunction(() => window.TW_ready && !document.querySelector('#boot'), null, { timeout: 240000 });
-    await page.click('#hPlay');
+    await page.addInitScript(() => {
+      if (localStorage.getItem('tilewind.v1')) return;
+      localStorage.setItem('tilewind.v1', JSON.stringify({
+        tut: true, asked: true, kind: 'casual', intro: 4, metChars: true, seenSeat: true,
+        settings: { length: 4, oneTap: true, coach: 1, calls: 'standard', difficulty: 1 }
+      }));
+    });
     const deal = page.locator('#handcard button'), finish = page.locator('#finishDeal');
-    await deal.waitFor();
-    assert.match(await page.locator('#handcard h3').innerText(), /Hand 1 of 4/);
-    assert.equal(await finish.isVisible(), false);
-    const opening = await page.evaluate(() => TW_api.handOrder().ids);
-    assert.equal(opening.length, 13);
+    async function readOpening(label){
+      await page.waitForFunction(() => window.TW_ready && !document.querySelector('#boot'), null, { timeout: 240000 });
+      assert.match(await page.locator('#hPlay').innerText(), label);
+      await page.click('#hPlay');
+      await deal.waitFor();
+      assert.match(await page.locator('#handcard h3').innerText(), /Hand 1 of 4/);
+      assert.equal(await finish.isVisible(), false);
+      return page.evaluate(() => {
+        const s = TW_state();
+        return { hands: s.players.map(p => p.hand), flowers: s.players.map(p => p.flowers),
+          wall: s.wall, slot: [...s.slot], dealt: [...s.dealt], order: TW_api.handOrder().ids };
+      });
+    }
+    await page.goto(pathToFileURL(process.argv[2]).href);
+    const opening = await readOpening(/Play/);
+    assert.deepEqual(opening.hands.map(h => h.length), [13, 13, 13, 13]);
+    // Reload before dismissing the card, when no player has drawn a tile yet.
+    await page.reload();
+    assert.deepEqual(await readOpening(/Continue/), opening);
     await deal.click();
     // The button only lives for the deal. Waiting for several stable WebGL
     // frames can outlast it on a software renderer. Hit-test the visible center
@@ -53,9 +67,9 @@ const { chromium } = require('playwright');
     assert.deepEqual(state.throws, []);
     assert.equal(state.selected, null);
     assert.equal(state.sort, 'on');
-    assert.deepEqual(state.ids, [...opening, state.drawn]);
+    assert.deepEqual(state.ids, [...opening.order, state.drawn]);
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
     assert.deepEqual(errors, []);
-    console.log('Finish deal passed. All 14 tiles are visible in order before the first throw.');
+    console.log('Finish deal passed. Reload restored the same deal and all 14 tiles are visible in order before the first throw.');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

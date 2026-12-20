@@ -2,7 +2,9 @@
 
 A four-player Hong Kong Mahjong game for the browser. Play it at https://mithul-sathish.github.io/tilewind/
 
-Choose **Tile Challenge** on the title screen for 5 quick puzzles. Practice matching tiles and building sets at your own pace. Your saved match stays where you left it.
+Choose **Tile Challenge** on the title screen for 3 stages of 5 puzzles each. Match tiles with Bao, build sets with Kai, or finish a 14-tile hand with Mei. You can start anywhere and retry as often as you like. Each stage saves your best first-try score on this device.
+
+Solve all 5 puzzles in a stage to earn its stamp and a tile back. Choose Bamboo, Sunset or Orchid on the results screen or later in **Collection → Tables**. Practice leaves your match and XP alone. If you reload during a regular deal, **Continue** restores the same tiles.
 
 `index.html` is the whole game in one file. `coolmath.html` is the same game built for Coolmath Games (see below).
 `source/` holds the parts both are built from.
@@ -35,8 +37,9 @@ The fonts live in `source/build/fonts*.css`, already cut down to the characters 
 | build-normal, build-coolmath | both versions build |
 | autotest-normal, autotest-coolmath | 3 whole matches played by the computer, with no errors |
 | lesson-1366x768, lesson-800x600-coolmath | the 10-step lesson and the guided hand, played by taps, on a laptop and in Coolmath's 800x600 frame |
-| tile-challenge | all 5 practice rounds, feedback, retries, replay and closing at 800×600 and 390×844, with no match events, ads or XP changes |
-| finish-deal | finishing the deal keeps all 14 tiles in order and consumes the tap without throwing a tile |
+| challenge-puzzles | checks every possible completion of 10,000 generated Kai and Mei puzzles |
+| tile-challenge | all 3 stages, retries, rewards and saved scores across 800×600 and 390×844, with no match events, ads or XP changes |
+| finish-deal | reloading restores the opening deal, then finishing the deal keeps all 14 tiles in order and consumes the tap without throwing a tile |
 | throw-preview | previewing different throws updates winning tiles and hidden counts without changing the hand, then checks a completed set on the results card |
 | daily-rematch | the same starting tiles on each try, alternate first throws and saved best scores at 800×600 and 390×844 |
 | newplayer-hand | a new player's first real hand, played by taps |

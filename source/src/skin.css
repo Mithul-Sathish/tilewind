@@ -833,3 +833,96 @@ body.athome #veil::before{background:rgba(10,6,3,.16)}
   .challenge h3{min-height:0;font-size:19px}
   .ch-note{font-size:15px}
 }
+
+/* Tile Challenge stages. The portraits carry the same colours as their seats. */
+.challenge .ch-portrait{position:relative;display:block;flex:none;width:44px;aspect-ratio:1;border-radius:50%;box-shadow:0 0 0 2px #fff8e8,0 0 0 3px #b7995b}
+.ch-portrait > svg{display:block;width:100%;height:100%}
+.challenge h2:has(.ch-portrait){display:flex;align-items:center;gap:12px;margin-right:auto;text-align:left;font-size:clamp(20px,4vw,27px)}
+.ch-map-btn{min-height:42px;padding:0 14px;border:1px solid #bfa478;border-radius:8px;background:#fff8e9;color:#563c22;font:600 16px/1 var(--display)}
+.ch-map-btn:is(:hover,:focus-visible){background:#f6dd9d}
+.challenge .ch-close{flex:none}
+.ch-map .ch-lead,.ch-map .ch-count{margin:0;font:400 17px/1.3 var(--body);text-wrap:balance}
+.ch-map .ch-lead{text-align:left;color:#59442e}
+.ch-stages{display:grid;gap:14px;margin-block:4px}
+.ch-stage{
+  --accent:#865810;--tint:#f9dda0;--portrait:64px;
+  position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center;
+  padding:14px 16px;border:1px solid #c8ac76;border-radius:13px;text-align:left;color:var(--ink2);
+  background:radial-gradient(circle at calc(16px + var(--portrait)/2) 50%,var(--tint) 0 calc(var(--portrait)*.73),transparent calc(var(--portrait)*.73 + 1px)),#fffaee;
+  box-shadow:0 3px 0 #cdb48a,0 5px 9px #56320c12
+}
+.ch-stage[data-stage="1"]{--accent:#175b44;--tint:#c9e2ce}
+.ch-stage[data-stage="2"]{--accent:#2d4c80;--tint:#d3dfef}
+.ch-stage:not(:last-child)::after{content:"";position:absolute;top:calc(100% + 4px);left:calc(16px + var(--portrait)/2);height:10px;border-left:3px dotted #a1844a}
+.ch-stage:is(:hover,:focus-visible){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent),0 3px 0 var(--accent)}
+.ch-stage:active{transform:translateY(2px)}
+.ch-stage .ch-portrait{width:var(--portrait);box-shadow:0 0 0 2px #fffaf0,0 0 0 3px var(--accent)}
+.ch-info{display:grid;gap:3px;font:400 15px/1.2 var(--body);color:#56432d}
+.ch-info small{font:700 14px/1.2 var(--body);color:var(--accent)}
+.ch-info b{font:600 22px/1.1 var(--display);color:var(--ink2)}
+.ch-badge{display:flex;align-items:center;justify-content:center;gap:8px;min-width:78px;padding:10px 6px;border-radius:7px;background:var(--accent);color:white;font:700 15px/1.15 var(--body);white-space:nowrap}
+.ch-stage:not(.earned) .ch-badge::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
+.ch-stage.earned .ch-badge{flex-direction:column;gap:3px;min-height:60px;background:#fff0d8;color:#922820;border:2px solid;outline:1px solid;outline-offset:-5px;transform:rotate(-4deg)}
+.ch-stage.earned .ch-badge::before,.ch-stamps .earned::after{content:"★";font:700 18px/1 sans-serif}
+.ch-map .ch-count{display:flex;align-items:center;gap:10px;color:#87251f;font-weight:700}
+.ch-count::before,.ch-count::after{content:"";height:1px;flex:1;background:#c5a56d}
+
+/* Keep solved sets together. Eleven tiles wrap into 6 + 5, fourteen into 6 + 8. */
+.ch-given.ch-long{
+  --cols:var(--slots);--room:min(494px,calc(94vw - 2*clamp(16px,4vw,28px)));
+  --given:min(10vh,72px,calc((var(--room) - 20px)/var(--cols) - 5px));
+  gap:5px;padding:12px 8px
+}
+.ch-given.ch-long:has(>:nth-child(11)){
+  --cols:6;--given:min(6.4vh,60px,calc((var(--room) - 20px)/var(--cols) - 5px));
+  flex-wrap:wrap;padding-inline:max(8px,calc(50% - (var(--given) + 5px)*var(--cols)/2))
+}
+.ch-given.ch-long:has(>:nth-child(14)){--cols:8;display:grid;grid-template-columns:repeat(8,var(--given))}
+.ch-long:has(>:nth-child(14)) > :first-child{grid-column-start:2}
+.ch-long:has(>:nth-child(14)) > :nth-child(7){grid-column-start:1}
+.ch-given .ch-end:not(:last-child)::after{content:"";position:absolute;top:10%;bottom:10%;right:-3.5px;width:2px;background:#ffdc81;border-radius:1px}
+.ch-long:has(>:nth-child(11)) > .ch-end:nth-child(6)::after{display:none}
+.ch-summary h3{min-height:0}
+.ch-summary .ch-equip{justify-self:center;max-width:100%;gap:10px;font-size:17px;line-height:1.2}
+.ch-equip i{flex:none;width:19px;height:25px;border-radius:4px;box-shadow:inset 0 0 0 2px #fff8e0,0 0 0 1px #8b6c3b,0 2px 0 #af9366}
+.ch-summary .ch-equip[aria-pressed=true]{background:#dcead0;color:#165236;box-shadow:inset 0 0 0 2px #337456}
+.ch-equip[aria-pressed=true]::after{content:"✓";font:700 18px/1 sans-serif}
+.ch-stamps{display:flex;align-items:center;justify-content:space-evenly;margin-block:6px;padding:24px 4px 30px;border-radius:12px;background:linear-gradient(#153d34,#216050);box-shadow:inset 0 0 0 3px #10372d,inset 0 0 0 4px var(--gilt)}
+.ch-stamps .ch-portrait{width:min(20vw,92px);box-shadow:none;outline:2px dashed #e7dbc2;outline-offset:4px}
+.ch-stamps .ch-portrait:not(.earned) svg{opacity:.48}
+.ch-stamps .earned{outline:2px solid #ffda75;box-shadow:0 0 0 2px #ffda75}
+.ch-stamps .earned::after{position:absolute;bottom:-12px;left:calc(50% - 15px);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:#ffdf7d;background:#992a21;box-shadow:0 0 0 2px #ffda75}
+@media (prefers-reduced-motion:no-preference){
+  .ch-stamps .fresh{animation:stampDown .35s var(--ease) both}
+  .challenge:has(.ch-option.right) header .ch-portrait{animation:oppPop .36s var(--ease)}
+}
+@media (max-width:480px){
+  .challenge h2:has(.ch-portrait){gap:8px}
+  .challenge header .ch-portrait{width:36px}
+  .ch-map-btn{padding-inline:9px;font-size:15px}
+  .ch-stage{--portrait:46px;gap:10px;padding:15px 9px 15px 12px}
+  .ch-info{font-size:14px}
+  .ch-info b{font-size:19px}
+  .ch-badge{min-width:66px;font-size:13px}
+}
+@media (max-height:630px){
+  .challenge.paper:has(.ch-options){gap:8px;padding-block:13px 19px}
+  .challenge #chPrompt{font-size:21px}
+  .challenge .ch-note{font-size:16px}
+  .ch-stage{padding-block:11px}
+}
+
+.ch-given .ch-placed{outline:2px solid #ffdc7c;outline-offset:1px;border-radius:8%}
+@media (prefers-reduced-motion:no-preference){
+  .ch-given .ch-placed{animation:challengePlace .26s var(--ease)}
+}
+@keyframes challengePlace{from{transform:translateY(-7px)}to{transform:translateY(0)}}
+/* A number tab sits over the top edge, clear of the picture. */
+.challenge .tile .hm{
+  top:-15%;left:3%;min-width:37%;padding:0;
+  border-radius:20%;background:#fff8df;font-size:calc(var(--w)*.31);
+  box-shadow:0 0 0 1px #a4834b;font-variant-numeric:lining-nums
+}
+.challenge .ch-option{padding:17px 0 5px}
+.challenge .ch-given{padding-block:19px 8px;row-gap:15px}
+.challenge .ch-given.ch-long{padding-block:16px 8px}

@@ -66,25 +66,34 @@ function seasonTick(){
 }
 
 /* ---------- things for the table, earned by sitting down and playing ---------- */
+const PRACTICE_BACKS = [
+  { id:'bamboo', name:'Bamboo', stage:0, col:0x128579 },
+  { id:'sunset', name:'Sunset', stage:1, col:0xD95828 },
+  { id:'orchid', name:'Orchid', stage:2, col:0x8650AA }
+];
 const COS = {
   back: [ { id:'table', name:'Matches the table', need:0 }, { id:'jade', name:'Jade', need:1, col:0x2C6B4F }, { id:'oxblood', name:'Oxblood', need:3, col:0x8E2A20 },
-          { id:'indigo', name:'Indigo', need:6, col:0x234E9C }, { id:'amber', name:'Amber', need:10, col:0xB8791A }, { id:'ink', name:'Ink', need:15, col:0x1A1C22 } ],
+          { id:'indigo', name:'Indigo', need:6, col:0x234E9C }, { id:'amber', name:'Amber', need:10, col:0xB8791A }, { id:'ink', name:'Ink', need:15, col:0x1A1C22 }, ...PRACTICE_BACKS ],
   wood: [ { id:'walnut', name:'Walnut', need:0, tint:0xffffff, css:'#7a4e2c' }, { id:'rosewood', name:'Rosewood', need:2, tint:0xD9887A, css:'#7c3a30' },
           { id:'maple', name:'Maple', need:5, tint:0xffffff, light:true, css:'#c49e6c' }, { id:'ebony', name:'Ebony', need:9, tint:0x5c5650, css:'#2a2622' } ],
   lamp: [ { id:'table', name:'Matches the table', need:0 }, { id:'candle', name:'Candle', need:4, col:0xFFC98A }, { id:'paper', name:'Paper lantern', need:7, col:0xFFEBD2 },
           { id:'window', name:'North window', need:12, col:0xEEF2FF } ]
 };
 const COS_NAME = { back:'Tile backs', wood:'Rack', lamp:'Lamp' };
-const cosOpen = it => profile.cosPts >= it.need;
+function stageBest(stage){
+  const v = profile.challengeBest?.[stage];
+  return Number.isInteger(v) && v >= 0 && v <= 5 ? v : null;
+}
+const cosOpen = it => it.stage == null ? profile.cosPts >= it.need : stageBest(it.stage) != null;
 const cosItem = (kind, id) => COS[kind].find(i => i.id === id) || COS[kind][0];
-function nextCos(){ let best = null; for (const k in COS) for (const it of COS[k]) if (!cosOpen(it) && (!best || it.need < best.it.need)) best = { k, it }; return best; }
+function nextCos(){ let best = null; for (const k in COS) for (const it of COS[k]) if (it.stage == null && !cosOpen(it) && (!best || it.need < best.it.need)) best = { k, it }; return best; }
 function applyCos(over = {}){
   const c = Object.assign({}, profile.cos, over), b = cosItem('back', c.back), w = cosItem('wood', c.wood), l = cosItem('lamp', c.lamp);
   V.setCos({ back: b.col != null ? b.col : null, lamp: l.col != null ? l.col : null, tint: w.tint, light: !!w.light });
 }
 function cosGain(n, why){
   const before = nextCos(); profile.cosPts += n; const out = [why];
-  for (const k in COS) for (const it of COS[k]) if (it.need > profile.cosPts - n && it.need <= profile.cosPts) out.push(`New for your table: ${it.name} ${COS_NAME[k].toLowerCase()}. Choose it in Collection > Tables.`);
+  for (const k in COS) for (const it of COS[k]) if (it.stage == null && it.need > profile.cosPts - n && it.need <= profile.cosPts) out.push(`New for your table: ${it.name} ${COS_NAME[k].toLowerCase()}. Choose it in Collection > Tables.`);
   if (out.length === 1 && before) out[0] += ` ${before.it.need - profile.cosPts} more to unlock ${before.it.name} ${COS_NAME[before.k].toLowerCase()}.`;
   return out;
 }
@@ -229,10 +238,13 @@ function weeklyHTML(){
 }
 function cosHTML(){
   const nx = nextCos(), hex = n => '#' + n.toString(16).padStart(6, '0');
-  const row = k => `<div class="cosrow"><span>${COS_NAME[k]}</span><div>${COS[k].map(it => {
+  const row = k => `<div class="cosrow"><span>${COS_NAME[k]}</span><div>${COS[k].filter(it => it.stage == null || cosOpen(it)).map(it => {
     const open = cosOpen(it), on = profile.cos[k] === it.id, col = it.css || (it.col != null ? hex(it.col) : 'transparent');
     return `<button class="chip ${on ? 'on' : ''} ${open ? '' : 'lock'}" data-cos="${k}:${it.id}" title="${it.name}"><i style="background:${col}" class="${it.col == null && !it.css ? 'auto' : ''}"></i>${it.name}${open ? '' : `<small>${it.need - profile.cosPts} to go</small>`}</button>`; }).join('')}</div></div>`;
-  return `<h3>Extras for your table</h3><p class="blead">${nx ? `Play more hands to unlock these. Next: ${nx.it.name} (${profile.cosPts} of ${nx.it.need}).` : 'You unlocked them all!'}</p>${row('back')}${row('wood')}${row('lamp')}`;
+  const reward = PRACTICE_BACKS.find(it => !cosOpen(it));
+  const next = nx ? `Play more hands to unlock ${nx.it.name}. You have ${profile.cosPts} of ${nx.it.need}.` : '';
+  const puzzle = reward ? `Solve ${charOf(reward.stage+1).short}’s puzzles in Tile Challenge to earn ${reward.name} tile backs.` : '';
+  return `<h3>Extras for your table</h3><p class="blead">${[next, puzzle].filter(Boolean).join(' ') || 'You unlocked them all!'}</p>${row('back')}${row('wood')}${row('lamp')}`;
 }
 /* look at the table with the book out of the way */
 function peek(label, over, canUse, onUse, th){

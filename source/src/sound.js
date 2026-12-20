@@ -103,6 +103,22 @@ function snd(kind, v = 1){
     else if (kind === 'drawgame'){ bell('A4', 0, .9, .045); bell('A4', .3, .9, .03); bell('E5', .3, 1, .018); }
     else if (kind === 'stamp'){ clack(0, 1800, .5, 110, 1.4, .05); bell('C5', .02, .8, .05); }         // a seal pressed onto paper
     else if (kind === 'pop'){ clack(0, 4200, .12, 0, 0, .02, 4); bell('E6', 0, .35, .03); }            // a reward card
+    // Tile Challenge: each opponent has a short phrase in the same key.
+    else if (kind === 'challenge-bao'){
+      harp('D4', 0, .09); harp('A4', .14, .08); bell('D5', .28, .72, .055);
+    } else if (kind === 'challenge-kai'){
+      harp('A4', 0, .085); harp('A4', .075, .065);
+      harp('F#5', .16, .085); harp('A5', .32, .095);
+    } else if (kind === 'challenge-mei'){
+      bell('B5', 0, .42, .04); bell('A5', .12, .42, .035);
+      harp('F#5', .24, .065); bell('D6', .4, .8, .045);
+    } else if (kind === 'challenge-all'){
+      // Bao's opening fifth, Kai's quick double note, then Mei's bell over a D chord.
+      duck(1.1, .45);
+      ['D4', 'A4', 'D5', 'D5', 'F#5', 'A5'].forEach((n, i) => harp(n, i * .09, .085, .32));
+      ['D4', 'F#5', 'A5'].forEach(n => harp(n, .66, .065, .7));
+      bell('D6', .66, 1.1, .05);
+    }
     else if (kind === 'final'){ ['G4', 'B4', 'D5', 'G5'].forEach((n, i) => harp(n, i * .09, .09, .5)); bell('G3', 0, 1.4, .04); }
     else if (kind === 'final1' || kind === 'win' || kind === 'bigwin'){
       // the win fanfare: a short pentatonic call and answer over a low D; bigger wins and 1st place get a run up and a ringing chord

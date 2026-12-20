@@ -19,6 +19,7 @@ newplayer(){ timeout 900 node tests/newplayer.js "$1" "$OUT/newplayer" 1366 768 
 step build-normal               python3 build.py
 step build-coolmath             env TW_CMG=1 python3 build.py
 step build-coolmath-test        env TW_CMG=1 TW_CMG_DEBUG=1 TW_OUT="$CMGDBG" python3 build.py
+step challenge-puzzles          node tests/check/puzzles.js
 step autotest-normal            autotest "$NORMAL"
 step autotest-coolmath          autotest "$CMGDBG"
 step lesson-1366x768            lesson "$NORMAL" lesson-1366 1366 768
