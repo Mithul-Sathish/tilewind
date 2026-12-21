@@ -17,7 +17,7 @@ const CMG = (() => {
   let inAd = false, waiting = null;
   function hold(on){
     inAd = on;
-    try { if (actx){ if (on) actx.suspend(); else if (armed && !document.hidden) actx.resume(); } } catch(e){}
+    setVolumes();
     if (!on && waiting){ const f = waiting; waiting = null; f(); }
   }
   for (const d of docs){ d.addEventListener('adBreakStart', () => hold(true)); d.addEventListener('adBreakComplete', () => hold(false)); }

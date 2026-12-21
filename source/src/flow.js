@@ -405,23 +405,40 @@ function claimActions(o, d){
   return a;
 }
 /* what taking it does and costs, in plain words, from the hand as it stands. Nothing here changes how a hand scores. */
-function callParts(kind, o, d, full){
+// Each offer has one fixed hand and thrown tile. The recommendation and
+// button text can share the same search for each way to take the tile.
+function claimAnalysis(tile){
+  const me = S.players[0], counts = countsOf(me.hand), scores = new Map();
+  let current, sets;
+  return {
+    counts,
+    get current(){ return current ??= shanten(counts, me.melds.length); },
+    get sets(){ return sets ??= groupSort(me.hand).sets; },
+    after(start){
+      // A Pung uses two matching tiles. A Chow is keyed by its first number.
+      if (!scores.has(start)){
+        const need = start == null ? [tile, tile] : [start, start + 1, start + 2].filter(t => t !== tile);
+        scores.set(start, bestAfterClaim(0, need, 1));
+      }
+      return scores.get(start);
+    }
+  };
+}
+function callParts(kind, o, d, full, analysis){
   const me = S.players[0], costs = [], open = me.melds.every(m => m.concealed);
   if (kind === 'ron') return { take: 'take it and win the hand!', costs: [], effect: '' };
   const take = kind === 'pung' ? 'take it to make 3 of a kind.' : kind === 'kong' ? 'take it to make 4 of a kind, then draw an extra tile.' : 'take it to make a run.';
   if (open) costs.push('the ×2 bonus for using only tiles you drew');
-  const c = countsOf(me.hand), pairs = c.filter(v => v >= 2).length;
+  const pairs = analysis.counts.filter(v => v >= 2).length;
   if (!me.melds.length && pairs >= 5) costs.push('the chance of Seven Pairs');
   const ts = me.hand.concat(me.melds.flatMap(m => m.tiles)).map(x => x.t), su = [0,0,0]; ts.forEach(t => { if (t < 27) su[suitOf(t)]++; });
   const dom = su.indexOf(Math.max(...su)), other = su.reduce((a, v, i) => a + (i === dom ? 0 : v), 0);
   if (d.t < 27 && suitOf(d.t) !== dom && su[dom] >= 8 && other <= 3) costs.push(`your all-${SUIT_NAME[dom]} hand (a ×8 bonus)`);
-  if ((kind === 'pung' || kind === 'kong') && !me.melds.some(m => m.type !== 'chow') && groupSort(me.hand).sets.filter(g => g.kind === 'chow').length >= 2 && !groupSort(me.hand).sets.some(g => g.kind === 'pung')) costs.push('the All Chows bonus');
+  if ((kind === 'pung' || kind === 'kong') && !me.melds.some(m => m.type !== 'chow') && analysis.sets.filter(g => g.kind === 'chow').length >= 2 && !analysis.sets.some(g => g.kind === 'pung')) costs.push('the All Chows bonus');
   let effect = '', short = '';
   if (full && kind !== 'kong'){
-    const cur = shanten(c, me.melds.length), need = kind === 'chow' ? null : [d.t, d.t];
-    let after = 99;
-    if (kind === 'chow') for (const st of o.chows) after = Math.min(after, bestAfterClaim(0, [st, st + 1, st + 2].filter(x => x !== d.t), 1));
-    else after = bestAfterClaim(0, need, 1);
+    const cur = analysis.current;
+    const after = kind === 'chow' ? Math.min(99, ...o.chows.map(st => analysis.after(st))) : analysis.after();
     effect = after <= 0 ? 'Then you\'re 1 tile from winning!' : after < cur ? `Then you\'re ${after + 1} tiles from winning.` : 'It won\'t bring you closer to winning.';
     short = after <= 0 ? '1 tile from winning!' : after < cur ? `${after + 1} tiles from winning` : 'Won\'t get you closer to winning';
   }
@@ -429,12 +446,24 @@ function callParts(kind, o, d, full){
 }
 const costLine = c => c.costs.length ? 'But you lose ' + c.costs.join(' and ') + '.' : '';
 function callCost(kind, o, d, full){
-  const c = callParts(kind, o, d, full), name = { ron: 'Win', pung: 'Pung', kong: 'Kong', chow: 'Chow' }[kind];
+  return callText(kind, callParts(kind, o, d, full, claimAnalysis(d.t)));
+}
+function callText(kind, c){
+  const name = { ron: 'Win', pung: 'Pung', kong: 'Kong', chow: 'Chow' }[kind];
   return [name + ': ' + c.take, c.effect, costLine(c)].filter(Boolean).join(' ');
+}
+function describeClaims(actions, o, d, full, analysis){
+  for (const a of actions){
+    if (a.kind === 'pass') continue;
+    const c = callParts(a.value.type, o, d, full, analysis);
+    a.why = full ? callText(a.value.type, c) : costLine(c);
+    a.sub = buttonSub(c, a.sub);
+  }
 }
 function humanClaim(o, d, from){
   let actions = claimActions(o, d);
-  const who = S.players[from].name, lvl = callLevel(), rec = aiRecommend(o, d.t);
+  const analysis = claimAnalysis(d.t);
+  const who = S.players[from].name, lvl = callLevel(), rec = aiRecommend(o, d.t, analysis);
   const coachRec = lvl === 'guided' && settings.coach === 2;
   if (coachRec){
     // The action bar hides the coach line, so explain Pass on the button itself.
@@ -449,11 +478,10 @@ function humanClaim(o, d, from){
     }
   }
   let msg, callout = null;
+  describeClaims(actions, o, d, lvl === 'guided', analysis);
   if (lvl === 'guided'){
-    actions.forEach(a => { if (a.kind !== 'pass'){ a.why = callCost(a.value.type, o, d, true); a.sub = buttonSub(callParts(a.value.type, o, d, true), a.sub); } });
     msg = o.ron ? `${who} threw away <em>${aName(d.t)}</em>. It finishes your hand!` : `${who} threw away <em>${aName(d.t)}</em>.` + (coachRec ? (rec ? ' Tip: take it!' : ' Tip: press Pass.') : '');
   } else {
-    actions.forEach(a => { if (a.kind !== 'pass'){ a.why = costLine(callParts(a.value.type, o, d, false)); a.sub = buttonSub(callParts(a.value.type, o, d, false), a.sub); } });
     msg = `${who} threw away <em>${aName(d.t)}</em>.`;
   }
   const head = { t: d.t, seat: from, text: `${who} threw away`, name: tName(d.t) };
@@ -533,19 +561,20 @@ function expertWindow(from, d){
       if (done) return;
       if (!legal){ say(`You can't use the ${tName(d.t)} right now.`, 1600); return; }
       clearTimeout(timer); S.claimWin = null;
-      const actions = claimActions(o, d); actions.forEach(a => { if (a.kind !== 'pass'){ a.why = costLine(callParts(a.value.type, o, d, false)); a.sub = buttonSub(callParts(a.value.type, o, d, false), a.sub); } });
+      const actions = claimActions(o, d);
+      describeClaims(actions, o, d, false, claimAnalysis(d.t));
       try { const v = await askClaim({ mode:'claim', level:'standard', actions, head: { t: d.t, seat: from, text: `${S.players[from].name} threw away`, name: tName(d.t) }, coach:`${S.players[from].name} threw away <em>${aName(d.t)}</em>.` }, o, d); finish(v || null); } catch(e){ if (e === ABORT) rej(ABORT); }
     } };
     render();
     timer = setTimeout(() => finish(null), pace().window);
   });
 }
-function aiRecommend(o, tile){
+function aiRecommend(o, tile, analysis = claimAnalysis(tile)){
   if (o.ron) return { type:'ron' };
-  const p = S.players[0], cur = shanten(countsOf(p.hand), p.melds.length);
+  const cur = analysis.current;
   const valueTile = tile >= 31 || tile === 27 + seatWind(0) || tile === 27 + S.roundWind;
-  if (o.pung){ const a = bestAfterClaim(0, [tile,tile], 1); if (a < cur || (valueTile && a <= cur)) return { type:'pung' }; }
-  for (const s of o.chows){ const need = [s,s+1,s+2].filter(x => x !== tile); if (bestAfterClaim(0, need, 1) < cur) return { type:'chow', start:s }; }
+  if (o.pung){ const a = analysis.after(); if (a < cur || (valueTile && a <= cur)) return { type:'pung' }; }
+  for (const s of o.chows) if (analysis.after(s) < cur) return { type:'chow', start:s };
   return null;
 }
 /* v10: the suggestion says why, in a few words, so a new player learns the idea and not only the tile */
@@ -626,7 +655,7 @@ function readyCheck(){
   const ready = myWaits().length > 0;
   const first = ready && !S.everReady; // the shimmer plays the first time in a hand you get 1 tile from winning
   if (ready) S.everReady = true;
-  if (ready && !S.wasReady){ snd(first ? 'shimmer' : 'ready'); if (first) lift(); haptic(8); if (!autotest){ questEvent({ kind:'ready' }); save(); } }
+  if (ready && !S.wasReady){ snd(first ? 'shimmer' : 'ready'); haptic(8); if (!autotest){ questEvent({ kind:'ready' }); save(); } }
   S.wasReady = ready;
 }
 /* the one clear mistake the middle coach level speaks up about */

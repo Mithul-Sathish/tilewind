@@ -9,6 +9,10 @@ Solve all 5 puzzles in a stage to earn its stamp and a tile back. Choose Bamboo,
 `index.html` is the whole game in one file. `coolmath.html` is the same game built for Coolmath Games (see below).
 `source/` holds the parts both are built from.
 
+## Music
+
+Kimiko Ishizaka plays the Aria from Bach’s *Goldberg Variations*. Both builds include the [public-domain recording](source/audio/README.md). It starts on a player gesture. The music and sound effects have separate controls. Hiding the tab or starting a Coolmath ad pauses playback.
+
 ## Building
 
 Run these inside `source/`. They need Python 3; minifying needs `esbuild` (found on the `PATH` or in `node_modules`).
@@ -43,11 +47,14 @@ The fonts live in `source/build/fonts*.css`, already cut down to the characters 
 | throw-preview | previewing different throws updates winning tiles and hidden counts without changing the hand, then checks a completed set on the results card |
 | daily-rematch | the same starting tiles on each try, alternate first throws and saved best scores at 800×600 and 390×844 |
 | newplayer-hand | a new player's first real hand, played by taps |
+| audio-controls | verifies recorded playback, independent sound and music toggles, saved volume and pausing for an ad |
 | coolmath-check | the Coolmath version has no test hooks, no addresses or links, no Friends or Online, and sends Coolmath's start events |
 | chromebook-sample | time to the title, long browser tasks after loading, and frame times on a school-Chromebook profile (ChromeOS, Intel UHD 600, CPU 4x slower). The numbers are for reading: a machine with no graphics chip draws far slower than a real Chromebook |
 
 Logs and screenshots go to `/tmp/tw-check` (set `CHECK_OUT` to change it). The exit code is the number of failed steps.
 It needs Python 3, Node with Playwright, and Playwright's Chromium (`NODE_PATH` and `PLAYWRIGHT_BROWSERS_PATH` if they are not in the usual place).
+
+For a separate Low graphics check, run `node source/tests/perf/rack.js index.html`. It compares rendered table pixels before and during rack focus at 1366×768 and 800×600. It checks that all 12 focus changes reuse the settled table. Add a previous normal build as a second argument to time the same sequence on both versions. The test waits for the GPU after each selection.
 
 ## The Coolmath Games version
 

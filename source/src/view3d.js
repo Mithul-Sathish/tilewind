@@ -38,24 +38,6 @@ function roundedBox(w, h, d, seg, r){
   }
   return g;
 }
-// BoxGeometry splits every edge for flat shading. After rounding, neighbouring
-// faces share position, normal and UV. Weld those identical vertices once for
-// the Low table batch, retaining every triangle and the same material groups.
-function weldBevel(g){
-  const attrs = Object.values(g.attributes), seen = new Map(), remap = [];
-  for (let i = 0; i < g.attributes.position.count; i++){
-    const key = attrs.map(a => a.array.subarray(i * a.itemSize, (i + 1) * a.itemSize).join()).join();
-    if (!seen.has(key)){
-      for (const a of attrs) a.copyAt(seen.size, a, i);
-      seen.set(key, seen.size);
-    }
-    remap.push(seen.get(key));
-  }
-  for (const [name, a] of Object.entries(g.attributes))
-    g.setAttribute(name, new T3.BufferAttribute(a.array.subarray(0, seen.size * a.itemSize), a.itemSize));
-  g.setIndex(Array.from(g.index.array, i => remap[i]));
-  return g;
-}
 function merge(geos){
   let count = 0, icount = 0; for (const g of geos){ count += g.attributes.position.count; icount += g.index ? g.index.count : g.attributes.position.count; }
   const P = new Float32Array(count * 3), N = new Float32Array(count * 3), U = new Float32Array(count * 2), I = new (count > 65535 ? Uint32Array : Uint16Array)(icount);
@@ -133,17 +115,18 @@ function scratchTex(){
   }, false);
 }
 function woodTex(base = [64, 38, 22], lo = tier === 0){
-  // drawn at half size on the Low look: the same grain, a quarter of the pixels
-  const W0 = 1024, H0 = 512, w = lo ? 512 : W0, h = lo ? 256 : H0, k = W0 / w;
+  // The grain varies slowly along the boards. Keep the full line count
+  // across the grain on Low, but sample half as often along it.
+  const W0 = 1024, H0 = 512, w = lo ? 256 : W0, h = lo ? 256 : H0;
   return canvasTex(w, h, (ctx, w, h) => {
     const img = ctx.createImageData(w, h), d = img.data;
     const ph = Array.from({ length: 6 }, () => Math.random() * 6.28);
     // everything that depends on x alone, once a column; sin(a + b) split so the slanted term needs no sine a pixel
     const A = new Float32Array(w), B = new Float32Array(w), SX = new Float32Array(w), CX = new Float32Array(w);
-    for (let x = 0; x < w; x++){ const X = x * k; A[x] = Math.sin(X * .004 + ph[0]) * 18 + Math.sin(X * .013 + ph[1]) * 5; B[x] = Math.sin(X * .002 + ph[3]) * 2; SX[x] = Math.sin(X * .0011 + ph[2]); CX[x] = Math.cos(X * .0011 + ph[2]); }
+    for (let x = 0; x < w; x++){ const X = x * (W0 / w); A[x] = Math.sin(X * .004 + ph[0]) * 18 + Math.sin(X * .013 + ph[1]) * 5; B[x] = Math.sin(X * .002 + ph[3]) * 2; SX[x] = Math.sin(X * .0011 + ph[2]); CX[x] = Math.cos(X * .0011 + ph[2]); }
     const r0 = base[0] * 1.25, r1 = base[1] * 1.25, r2 = base[2] * 1.25;
     for (let y = 0; y < h; y++){
-      const Y = y * k, sy = Math.sin(Y * .01), cy = Math.cos(Y * .01);
+      const Y = y * (H0 / h), sy = Math.sin(Y * .01), cy = Math.cos(Y * .01);
       for (let x = 0; x < w; x++){
         const warp = A[x] + (SX[x] * cy + CX[x] * sy) * 9;
         const g = fsin((Y + warp) * .16 + B[x]), g2 = g * g, g4 = g2 * g2, ring = g4 * g4, fleck = Math.random() * .06;
@@ -165,9 +148,16 @@ function shadowTex(){
 
 /* ---------- the face atlas: 42 faces drawn once, plus a carving map ---------- */
 let atlasTex, bumpTex, CW = 512, CH = 680, COLS = 8, AW, AH;
+// The final six empty cells fit 12 half-width helper labels per row.
+const helperX = t => (2 + t % 12 / 2) * CW;
+const helperY = t => 5 * CH + Math.floor(t / 12) * Math.floor(CH / 3);
 async function buildAtlas(){
-  const small = tier === 0 || Math.min(innerWidth, innerHeight) < 560 || renderer.capabilities.maxTextureSize < 4096; // the Low look: faces at 256 texels wide, still finer than any tile on a laptop screen, a quarter of the memory
-  if (small){ CW = 256; CH = 340; }
+  const small = tier === 0 || Math.min(innerWidth, innerHeight) < 560 || renderer.capabilities.maxTextureSize < 4096;
+  // The SVG's native size still gives nearly two texels per rack pixel
+  // on Low. Keep the old power-of-two width for WebGL 1 mipmaps.
+  if (renderer.capabilities.maxTextureSize < 2048){ CW = 128; CH = 170; }
+  else if (!tier && renderer.capabilities.isWebGL2){ CW = 200; CH = 266; }
+  else if (small){ CW = 256; CH = 340; }
   else if (tier === 2 && renderer.capabilities.maxTextureSize >= 8192){ CW = 768; CH = 1020; }
   AW = CW * COLS; AH = CH * 6;
   // Paint the unnumbered art once on its permanent canvas. The table
@@ -178,31 +168,30 @@ async function buildAtlas(){
   // all 42 faces in one SVG, so the lettering fonts are read once rather than 42 times (this was most of the load time)
   const cellsF = [];
   for (let t = 0; t < 42; t++) cellsF.push(`<svg x="${(t % COLS) * CW}" y="${Math.floor(t / COLS) * CH}" width="${CW}" height="${CH}" viewBox="0 0 200 266" preserveAspectRatio="none"><rect width="200" height="266" fill="${IVORY}"/>${faceArt(t)}</svg>`);
+  // Include the helper labels in the same SVG. This avoids decoding the
+  // embedded font twice and retaining a second full-size SVG image.
+  const cells = [];
+  for (let t = 0; t < 31; t++){
+    const x = helperX(t), y = helperY(t), txt = t < 27 ? String(t % 9 + 1) : 'ESWN'[t - 27];
+    const col = t < 27 ? ['#600F0D', '#09193A', '#05351E'][Math.floor(t / 9)] : '#101010';
+    // in the band the picture leaves free at the top (see composeAtlas), so it never touches a dot or a stick
+    cells.push(`<text x="${x + CW * .05}" y="${y + CH * .18}" fill="${col}" stroke="${col}" stroke-width="${CW * .012}" stroke-linejoin="round" font-family="TWserif" font-weight="700" font-size="${CW * (t < 27 ? .31 : .29)}">${txt}</text>`);
+  }
+  cellsF.push(`<g style="font-variant-numeric:lining-nums;font-feature-settings:'lnum'">${cells.join('')}</g>`);
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${AW}" height="${AH}" viewBox="0 0 ${AW} ${AH}"><style>${FONT_CSS}</style>${cellsF.join('')}</svg>`);
-  const artReady = img.decode();
+  await img.decode();
   const c = document.createElement('canvas'); c.width = AW; c.height = AH;
   c.getContext('2d', { willReadFrequently: small });
   atlasTex = new T3.CanvasTexture(c); atlasTex.colorSpace = T3.SRGBColorSpace; atlasTex.anisotropy = aniso(true);
   bumpSmall = small; bumpTex = new T3.CanvasTexture(document.createElement('canvas')); bumpTex.anisotropy = atlasTex.anisotropy;
   window.TW_atlas = c;
-  // the helper marks, drawn once as SVG so the numerals are proper lining figures in the house serif
-  const cells = [];
-  for (let t = 0; t < 31; t++){
-    const x = (t % COLS) * CW, y = Math.floor(t / COLS) * CH, txt = t < 27 ? String(t % 9 + 1) : 'ESWN'[t - 27];
-    const col = t < 27 ? ['#600F0D', '#09193A', '#05351E'][Math.floor(t / 9)] : '#101010';
-    // in the band the picture leaves free at the top (see composeAtlas), so it never touches a dot or a stick
-    cells.push(`<text x="${x + CW * .05}" y="${y + CH * .18}" fill="${col}" stroke="${col}" stroke-width="${CW * .012}" stroke-linejoin="round" font-family="TWserif" font-weight="700" font-size="${CW * (t < 27 ? .31 : .29)}">${txt}</text>`);
-  }
-  helperImg = new Image();
-  helperImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${AW}" height="${AH}" viewBox="0 0 ${AW} ${AH}"><style>${FONT_CSS} text{font-variant-numeric:lining-nums;font-feature-settings:"lnum"}</style>${cells.join('')}</svg>`);
-  await Promise.all([artReady, helperImg.decode().catch(() => { helperImg = null; })]);
   g.filter = 'saturate(1.25) contrast(1.06)'; g.drawImage(img, 0, 0); g.filter = 'none';
   composeAtlas(helpersOn);
 }
 /* Tile helpers: a number in the corner of every suit tile and a letter on every wind, printed into the face itself
    so they read the same on the rack, in the discards and in the melds */
-let atlasBase = null, helpersOn = false, helperImg = null;
+let atlasBase = null, helpersOn = false;
 /* carving: ink sits slightly below the ivory, with a soft edge. Made from the faces as they are drawn, helpers or not */
 let bumpSmall = false;
 function makeBump(c, into){
@@ -224,22 +213,21 @@ const HB = .2; let ivoryPx = null, bumpArt = null;
 function syncBump(){
   // Low never samples the carving map. Defer its readback and blur until
   // a richer tier is requested, including when helpers change mid-game.
-  const art = !!(helpersOn && helperImg);
-  if (!tier || art === bumpArt) return;
-  makeBump(atlasTex.image, bumpTex.image); bumpTex.needsUpdate = true; bumpArt = art;
+  if (!tier || helpersOn === bumpArt) return;
+  makeBump(atlasTex.image, bumpTex.image); bumpTex.needsUpdate = true; bumpArt = helpersOn;
 }
 function composeAtlas(on){
   const c = window.TW_atlas; if (!c || !atlasBase) return;
   const g = c.getContext('2d'); g.save(); g.filter = 'none'; g.drawImage(atlasBase, 0, 0);
-  const art = !!(on && helperImg);
-  if (art){
+  if (on){
     if (!ivoryPx){ const q = atlasBase.getContext('2d').getImageData(3, 3, 1, 1).data; ivoryPx = `rgb(${q[0]},${q[1]},${q[2]})`; }
     for (let t = 0; t < 31; t++){
       const x = (t % COLS) * CW, y = Math.floor(t / COLS) * CH, k = 1 - HB;
       g.fillStyle = ivoryPx; g.fillRect(x, y, CW, CH);
       g.drawImage(atlasBase, x, y, CW, CH, x + CW * HB / 2, y + CH * HB, CW * k, CH * k);
+      const hh = Math.ceil(CH * HB);
+      g.drawImage(atlasBase, helperX(t), helperY(t), CW / 2, hh, x, y, CW / 2, hh);
     }
-    g.drawImage(helperImg, 0, 0);
   }
   g.restore();
   atlasTex.needsUpdate = true; syncBump();
@@ -282,13 +270,13 @@ function makeMaterials(){
   M.rackMaps = { dark: rackWood, get light(){ if (!rackPale){ rackPale = woodTex([196, 158, 108]); rackPale.repeat.set(.5, 1.4); } return rackPale; } };
   M.rack = new T3.MeshPhysicalMaterial({ color: 0xffffff, map: rackWood, roughness: .4, clearcoat: .6, clearcoatRoughness: .3, envMapIntensity: .45 });
   M.brass = new T3.MeshStandardMaterial({ color: 0xC9A24A, metalness: .9, roughness: .42, envMapIntensity: 1.1 });
-  M.floor = new T3.MeshStandardMaterial({ color: 0x5a5048, roughness: .9 }); // its planks are drawn with the room
-  if (!lo) richMaps();
+  // The room and finish textures are created by applyTier when first needed.
 }
 /* the fine detail only the High and Medium looks can show: scratches in the gloss, the fibres of the felt */
 let richDone = false;
 function richMaps(){
   if (richDone || !M.ivory) return; richDone = true;
+  buildBackdrop();
   const sc = scratchTex(); sc.repeat.set(3, 3);
   for (const m of [M.ivory, M.jade]){ m.roughnessMap = sc; m.clearcoatRoughnessMap = sc; m.needsUpdate = true; }
   M.brass.roughnessMap = sc; M.brass.needsUpdate = true;
@@ -437,12 +425,15 @@ function shojiTex(){
     for (let j = 1; j < 9; j++) g.fillRect(0, j * h / 9 - 5, w, 10);
   });
 }
-function buildRoom(){ quietly(() => {
+function buildBackdrop(){ quietly(() => {
   const FY = -3.5;
   // the floor: planks, not a stretched grain
-  const pl = planksTex(); pl.repeat.set(9, 9); M.floor.map = pl; M.floor.color.set(0x9a8a7c); M.floor.roughness = .55; M.floor.needsUpdate = true;
+  const pl = planksTex(); pl.repeat.set(9, 9);
+  M.floor = new T3.MeshStandardMaterial({ map: pl, color: 0x9a8a7c, roughness: .55 });
+  floor = new T3.Mesh(new T3.PlaneGeometry(400, 400), M.floor);
+  floor.rotation.x = -Math.PI / 2; floor.position.y = FY; floor.receiveShadow = true; floor.renderOrder = 3; scene.add(floor);
   const rt = rugTex(); const rug = new T3.Mesh(new T3.PlaneGeometry(64, 64), new T3.MeshStandardMaterial({ map: rt, roughness: 1, color: 0xb8b0a8 }));
-  rug.rotation.x = -Math.PI / 2; rug.position.y = FY + .03; rug.receiveShadow = true; scene.add(rug); room.rug = rug;
+  rug.rotation.x = -Math.PI / 2; rug.position.y = FY + .03; rug.receiveShadow = true; rug.renderOrder = 2; scene.add(rug); room.rug = rug;
   // three walls of paper screens, lit from the far side, on a dark wooden skirting
   const st = shojiTex(), D = 40, HGT = 40;
   const paper = new T3.MeshStandardMaterial({ map: st, emissive: 0xffffff, emissiveMap: st, emissiveIntensity: .55, roughness: .9, color: 0x9a8a78 });
@@ -456,6 +447,8 @@ function buildRoom(){ quietly(() => {
     const beam = new T3.Mesh(new T3.BoxGeometry(len, 3, 1.6), dark); beam.position.set(0, HGT - 1.5, .8); g.add(beam);
     scene.add(g); room.walls.push(m); room.groups.push(g);
   }
+}); }
+function buildCups(){ quietly(() => {
   // tea: a celadon cup on each corner of the rail
   const prof = [[0, 0], [.42, 0], [.46, .05], [.5, .12], [.6, .5], [.66, .78], [.62, .8], [.55, .52], [.44, .14], [0, .14]].map(([x, y]) => new T3.Vector2(x, y));
   const cupGeo = new T3.LatheGeometry(prof, 40), cel = new T3.MeshPhysicalMaterial({ color: 0x9DB8A0, roughness: .22, clearcoat: 1, clearcoatRoughness: .1, envMapIntensity: .9, side: T3.DoubleSide });
@@ -477,22 +470,20 @@ function buildTable(){
   for (const [geo, x, z, ry] of [[longBar, 0, 13.95, 0], [longBar, 0, -13.95, Math.PI], [sideBar, 13.95, 0, Math.PI / 2], [sideBar, -13.95, 0, -Math.PI / 2]]){
     const m = new T3.Mesh(geo, M.walnut); m.position.set(x, .36, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; rail.add(m);
   }
-  // brass corner caps where the boards meet
-  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]){ const m = new T3.Mesh(roundedBox(1.64, .9, 1.64, 2, .2), M.brass); m.position.set(x * 13.95, .37, z * 13.95); m.visible = false; rail.add(m); } // v11: plain mitred corners, no brass blocks
   scene.add(rail);
-  floor = new T3.Mesh(new T3.PlaneGeometry(400, 400), M.floor); floor.rotation.x = -Math.PI / 2; floor.position.y = -3.5; floor.receiveShadow = true; scene.add(floor);
   // the table's apron, so the rail does not float
   const apron = new T3.Mesh(new T3.BoxGeometry(29.8, 3.4, 29.8), M.walnut); apron.position.y = -1.72; rail.add(apron);
   // a second, small lamp that follows whoever is to play
   turnSpot = new T3.SpotLight(0xFFD9A0, 0, 0, .15, 1, 0); turnSpot.position.set(0, 26, 0); scene.add(turnSpot, turnSpot.target);
   // score plaques: lacquer on brass, one on the rail in front of each seat
+  const plaqueBase = roundedBox(8.6, .24, 1.44, 2, .08), plaqueTop = new T3.PlaneGeometry(8.44, 1.3);
   for (let s = 0; s < 4; s++){
     const g = new T3.Group(), [x, z] = seatXZ(s, 0, 13.95);
-    const base = new T3.Mesh(roundedBox(8.6, .24, 1.44, 2, .08), M.brass); base.castShadow = true; base.receiveShadow = true;
+    const base = new T3.Mesh(plaqueBase, M.brass); base.castShadow = true; base.receiveShadow = true;
     const c = document.createElement('canvas'), ps = tier === 0 ? .5 : 1; c.width = 1024 * ps; c.height = 160 * ps; // the Low look: half size, a quarter of the pixels to send each time the score counts
     const tex = new T3.CanvasTexture(c); tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = aniso(true);
     const mat = new T3.MeshPhysicalMaterial({ map: tex, roughness: .62, clearcoat: .25, clearcoatRoughness: .5, envMapIntensity: .35, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
-    const top = new T3.Mesh(new T3.PlaneGeometry(8.44, 1.3), mat); top.rotation.x = -Math.PI / 2; top.position.y = .122; top.receiveShadow = true;
+    const top = new T3.Mesh(plaqueTop, mat); top.rotation.x = -Math.PI / 2; top.position.y = .122; top.receiveShadow = true;
     // the others' plaques stand on the rail like desk name plates, tipped up toward the middle so they show over their tiles
     const tip = s === 0 ? 0 : (s === 2 ? 1 : -1) * (s === 2 ? 56 : 30) * DEG, y0 = .83 + Math.sin(Math.abs(tip)) * .7, [ix, iz] = seatXZ(s, 0, 13.95 - (1 - Math.cos(tip)) * .7);
     g.add(base, top); g.position.set(ix, y0, iz); g.rotation.order = 'YXZ'; g.rotation.y = (s === 2 ? 0 : s * 90) * DEG; g.rotation.x = tip; g.visible = false; scene.add(g);
@@ -660,6 +651,56 @@ function instFace(){
   out.customProgramCacheKey = () => 'twf';
   return out;
 }
+// A distant tile on Low needs the silhouette of the rounded corners, but
+// not six complete faces on each of its three layers. Two bevelled caps
+// share their outer edges with the seam. No hidden faces between layers.
+function tableTileGeometry(){
+  const geo = new T3.BufferGeometry(), xyz = [], norms = [], uvs = [], indices = [];
+  const r = .078, x = TW / 2 - r, z = TL / 2 - r;
+  const corners = [[-x,-z], [-x,z], [x,z], [x,-z]];
+  const sides = [[0,-1], [-1,0], [-1,0], [0,1], [0,1], [1,0], [1,0], [0,-1]];
+  function vertex(x, y, z, nx, ny, nz){
+    xyz.push(x,y,z); norms.push(nx,ny,nz);
+    uvs.push(x * .18 + y * .05, z * .18 + y * .3);
+  }
+  function ring(y){
+    const first = xyz.length / 3;
+    sides.forEach(([nx,nz], i) => {
+      const [cx,cz] = corners[i >> 1];
+      vertex(cx + nx*r, y, cz + nz*r, nx, 0, nz);
+    });
+    return first;
+  }
+  function strip(upper, lower){
+    for (let i = 0; i < 8; i++){
+      const j = (i + 1) % 8;
+      indices.push(upper+i, lower+i, upper+j, lower+i, lower+j, upper+j);
+    }
+  }
+  function layer(sign, material){
+    const start = indices.length, base = xyz.length / 3;
+    for (const [cx,cz] of corners) vertex(cx, sign * TH/2, cz, 0, sign, 0);
+    const edge = ring(sign * (TH/2 - r)), seam = ring(SEAM_Y + sign * .0175);
+    indices.push(base, base+1, base+2, base, base+2, base+3);
+    for (let i = 0; i < 4; i++){
+      const a = base+i, b = edge+i*2, j = (i+1) % 4, c = edge+j*2;
+      indices.push(a,b,b+1, a,b+1,c, a,c,base+j);
+    }
+    strip(edge, seam);
+    if (sign < 0) for (let k = start; k < indices.length; k += 3){
+      const tmp = indices[k]; indices[k] = indices[k+1]; indices[k+1] = tmp;
+    }
+    geo.addGroup(start, indices.length - start, material);
+    return seam;
+  }
+  const top = layer(1, 0), bottom = layer(-1, 1), start = indices.length;
+  strip(top, bottom); geo.addGroup(start, indices.length - start, 2);
+  geo.setAttribute('position', new T3.Float32BufferAttribute(xyz, 3));
+  geo.setAttribute('normal', new T3.Float32BufferAttribute(norms, 3));
+  geo.setAttribute('uv', new T3.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
 function makeBatch(sc, shadows, geo){
   const N = 144, bg = new T3.BufferGeometry(), fg = faceGeos[0].clone();
   for (const k of ['position', 'normal', 'uv']) bg.setAttribute(k, geo.attributes[k]);
@@ -668,7 +709,7 @@ function makeBatch(sc, shadows, geo){
   body.instanceMatrix.setUsage(T3.DynamicDrawUsage); face.instanceMatrix = body.instanceMatrix;
   const aFace = new T3.InstancedBufferAttribute(new Float32Array(N * 2), 2).setUsage(T3.DynamicDrawUsage); fg.setAttribute('aFace', aFace);
   body.castShadow = body.receiveShadow = true; face.receiveShadow = true;
-  const B = { body, face, aFace, sh: null };
+  const B = { body, face, aFace, sh: null, fullBody: bg };
   if (shadows){ B.sh = new T3.InstancedMesh(shadowGeo, M.shadow, N); B.sh.instanceMatrix.setUsage(T3.DynamicDrawUsage); B.sh.renderOrder = 1; }
   for (const m of [body, face, B.sh]) if (m){ m.frustumCulled = false; m.count = 0; sc.add(m); }
   return B;
@@ -680,24 +721,33 @@ function uploadInstances(attribute, count){
   attribute.updateRange.count = count * attribute.itemSize;
   attribute.needsUpdate = true;
 }
+const backs = new Array(144);
 function fillBatch(B, list){
   const mA = B.body.instanceMatrix.array, fA = B.aFace.array, sA = B.sh && B.sh.instanceMatrix.array;
-  let k = 0, j = 0;
+  let k = 0, j = 0, down = 0;
   for (const o of list){
-    // During a lesson or wash most tiles overlap under the cloth. The table is drawn
-    // after them, so depth testing alone cannot skip that work. One unit encloses
-    // a tile at any angle. Keep the tween alive until the tile comes back into view.
-    if (B === mainB && (o.pos.y + o.sc <= 0 || (o.zone === 'pile' && o.pos.y <= Y_UNDER))) continue;
-    if (sA && o.shadow.visible){ sA.set(o.shadow.matrixWorld.elements, j * 16); j++; }
     if (!o.g.visible) continue;
-    mA.set(o.g.matrixWorld.elements, k * 16);
+    const m = o.g.matrixWorld.elements;
+    if (sA){
+      if (o.zone === 'pile' && o.pos.y <= Y_UNDER) continue;
+      // During a wash or deal, cull as soon as the highest corner sinks into
+      // the cloth. Use the transformed half extents, including the printed face.
+      if (m[13] < 0 && m[13] + Math.abs(m[1])*TW/2 + Math.abs(m[5])*(TH/2 + .002) + Math.abs(m[9])*TL/2 <= 0) continue;
+      if (o.shadow.visible){ sA.set(o.shadow.matrixWorld.elements, j * 16); j++; }
+      // The camera is always above the table. Append fully face-down tiles
+      // after all the others so the face draw can skip the entire wall.
+      if (m[5] < 0 && Math.abs(m[4]) + Math.abs(m[6]) < 1e-8){ backs[down++] = m; continue; }
+    }
+    mA.set(m, k * 16);
     const t = o.t; fA[k * 2] = (t % COLS) * CW / AW; fA[k * 2 + 1] = -Math.floor(t / COLS) * CH / AH;
     k++;
   }
-  B.body.count = B.face.count = k;
-  uploadInstances(B.body.instanceMatrix, k);
+  B.face.count = k; B.face.visible = k > 0;
   uploadInstances(B.aFace, k);
-  if (sA){ B.sh.count = j; uploadInstances(B.sh.instanceMatrix, j); }
+  for (let i = 0; i < down; i++) mA.set(backs[i], k++ * 16);
+  B.body.count = k; B.body.visible = k > 0;
+  uploadInstances(B.body.instanceMatrix, k);
+  if (sA){ B.sh.count = j; B.sh.visible = j > 0; uploadInstances(B.sh.instanceMatrix, j); }
 }
 function newState(o){
   // apply() owns these transforms. Leave settled tiles and their shadows alone.
@@ -966,7 +1016,10 @@ function boardFx(dt, now){
         const k = [x0, x1, z0, z1].map(v => v.toFixed(2)).join();
         if (!hotMark){ hotMark = new T3.Mesh(new T3.BufferGeometry(), new T3.MeshBasicMaterial({ color: 0xF2CF74, transparent: true, opacity: .9, depthWrite: false })); hotMark.rotation.x = -Math.PI / 2; scene.add(hotMark); }
         if (hotMark.userData.k !== k){ hotMark.userData.k = k; const w = x1 - x0 + .5, d = z1 - z0 + .5, sh = rrect(w + .56, d + .56, .34); sh.holes.push(rrect(w, d, .18)); hotMark.geometry.dispose(); hotMark.geometry = new T3.ShapeGeometry(sh, 4); hotMark.position.set((x0 + x1) / 2, .006, (z0 + z1) / 2); }
-        hotMark.visible = true; hotMark.material.opacity = reduced() ? 1 : .65 + .35 * (.5 + .5 * Math.sin(now / 260)); busy = true;
+        // Keep the cue bright and let the whole table sleep between taps on Low.
+        hotMark.visible = true;
+        if (!tier || reduced()) hotMark.material.opacity = 1;
+        else { hotMark.material.opacity = .65 + .35 * (.5 + .5 * Math.sin(now / 260)); busy = true; }
       } else if (hotMark) hotMark.visible = false;
     } else if (hotMark && hotMark.visible){ hotMark.visible = false; busy = true; }
   }
@@ -1165,6 +1218,10 @@ function resize(){
   renderer.getSize(tmpV2);
   if (renderer.getPixelRatio() !== ratio || tmpV2.x !== W || tmpV2.y !== H)
     renderer.setDrawingBufferSize(W, H, ratio);
+  if (tableCopy && (tier || tableCopy.image.width !== canvas.width || tableCopy.image.height !== canvas.height)){
+    if (lowMat.uniforms.t.value === tableCopy) lowMat.uniforms.t.value = null;
+    tableCopy.dispose(); tableCopy = null; tableValid = false;
+  }
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   const oldRows = rows, oldH = handH; computeHandH(); if (rows !== oldRows || !rackBars.length) layoutRack();
   rackGroup.visible = handH > 0; rackLedge.visible = handH > 0; rackLedge.position.z = rows === 1 ? 2.1 : 1.3;
@@ -1176,7 +1233,15 @@ function resize(){
 }
 
 /* ---------- render loop: only while something moves ---------- */
-function wake(camOnly){ if (!camOnly) shadowDirty = 2; needFrame = true; if (!running && ok){ running = true; lastT = performance.now(); requestAnimationFrame(frame); } }
+// Only the rack may reuse a settled table. Any other wake, including resize,
+// a changed camera, a new throw or WebGL context recovery, invalidates it.
+let tableCopy = null, tableValid = false;
+function wake(camOnly, rackOnly = false){
+  if (!rackOnly) tableValid = false;
+  if (!camOnly) shadowDirty = 2;
+  needFrame = true;
+  if (!running && ok){ running = true; lastT = performance.now(); requestAnimationFrame(frame); }
+}
 function invalidate(){ wake(); }
 function frame(now){
   // the title screen drifts with nothing else moving: draw it at 30 frames a second, it reads the same and costs half
@@ -1190,7 +1255,7 @@ function frame(now){
   // time runs by the clock: a slow frame moves everything further, nothing goes into slow motion. Eases take the whole step;
   // the springs (camera, look, push, settle) take it in pieces of a thirtieth of a second, so they stay steady
   const raw = now - lastT, dt = Math.min(.5, raw / 1000), nsp = Math.max(1, Math.ceil(dt / .034)), ds = dt / nsp; lastT = now;
-  let busy = false;
+  let busy = false, rackMoving = false;
   const slow = now < slowUntil ? .32 : now < hurryUntil ? 2.6 : 1;
   // the lamp: warms up at the start, dips while a table is changed
   if (Math.abs(expo - expoT) > .002){ expo += (expoT - expo) * Math.min(1, dt * expoK); busy = true; } else expo = expoT;
@@ -1205,7 +1270,7 @@ function frame(now){
   const sub = window.TW_fast ? 30 : 1, h = window.TW_fast ? .016 : dt / sub * slow; // tweens are timed, so one step a frame is exact
   // lamps ease toward whoever is to play
   if (Math.abs(warm - warmT) > .004 || Math.abs(turnI - turnIT) > .004 || turnPos.distanceToSquared(turnPosT) > .0004){
-    const k = Math.min(1, dt * 5); warm += (warmT - warm) * k; turnI += (turnIT - turnI) * k; turnPos.lerp(turnPosT, k);
+    const k = Math.min(1, dt * (tier ? 5 : 12)); warm += (warmT - warm) * k; turnI += (turnIT - turnI) * k; turnPos.lerp(turnPosT, k);
     hspot.color.copy(lampCol).lerp(warmCol, warm * .55); hspot.intensity = KEY_H + warm * 1.3;
     turnSpot.intensity = turnI * 1.5; turnSpot.target.position.copy(turnPos); turnSpot.position.set(turnPos.x * .8, 26, turnPos.z * .8);
     busy = true;
@@ -1220,7 +1285,7 @@ function frame(now){
   if (Math.abs(par.x - par.tx) > .002 || Math.abs(par.z - par.tz) > .002){ const k = Math.min(1, dt * 4); par.x += (par.tx - par.x) * k; par.z += (par.tz - par.z) * k; busy = true; }
   for (let s = 0; s < sub; s++){
     for (const o of tiles){ if (o.pendingHand && readyToXfer(o, now)) doXfer(o); if (o.active) shadowDirty = 2; if (step(o, h)) busy = true; }
-    for (const o of hand.values()){ if (o.active) shadowDirty = 2; if (step(o, h)) busy = true; }
+    for (const o of hand.values()){ if (o.active) shadowDirty = 2; if (step(o, h)) rackMoving = true; }
   }
   // camera push (held still while a tile is being dragged)
   if (!(drag && drag.moved) && (Math.abs(push - pushT) > .0004 || Math.abs(pushV) > .0004)){ for (let i = 0; i < nsp; i++){ const a = 9 * (pushT - push) - 6 * pushV; pushV += a * ds; push += pushV * ds; } busy = true; }
@@ -1228,13 +1293,16 @@ function frame(now){
   if (fixtures(dt)){ busy = true; shadowDirty = 2; }
   if (!(drag && drag.moved) && (Math.abs(settle) > .0005 || Math.abs(settleV) > .0005)){ for (let i = 0; i < nsp; i++){ settleV += (-140 * settle - 23.7 * settleV) * ds; settle += settleV * ds; } busy = true; } else { settle = 0; settleV = 0; }
   if (flick > .004){ flick *= Math.exp(-dt * 4.5); spot.intensity = KEY_T * (1 + flick * .22 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, Math.min(1, flick * .8)); busy = true; } else if (flick){ flick = 0; spot.intensity = KEY_T * (1 + swell * .3); spot.color.copy(lampCol).lerp(warmCol, swell * .45); }
-  if (boardFx(dt, now)) busy = true;
+  // Settle the turn light quickly on Low so it does not keep redrawing
+  // the board behind the player's hand after every claim.
+  if (boardFx(!tier && !swell && !swellT ? dt * 2 : dt, now)) busy = true;
   const drift = mode === 'home' && tier > 0 && !reduced() && !window.TW_fast && !document.hidden; // the Low look keeps the title still: drawn once, sharp, and then nothing to draw
   { const tgt = drift ? Math.sin(now / 11000) * (W < H ? .12 : .3) : 0, d = tgt - homeYaw; if (Math.abs(d) > .0004){ homeYaw += d * Math.min(1, dt * (drift ? 3 : 2.4)); if (!drift) busy = true; } else homeYaw = tgt; }
   updateCam(); cam.position.y += settle; cam.updateMatrixWorld();
   const c0 = prof.on ? performance.now() : 0;
   rawAvg = rawAvg * .8 + Math.min(raw, 250) * .2; // how long frames have been taking lately (the smaller table is only for when they are slow)
-  draw(busy || drift);
+  draw(busy || drift || (tier > 0 && rackMoving));
+  busy ||= rackMoving;
   if (prof.on){ if (prof.sync){ const g = renderer.getContext(), px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } prof.frames.push({ l: prof.label, raw, cost: performance.now() - c0, js: c0 - now }); }
   window.TW_busy = busy;
   // hold the frame rate: give up shadow quality first, resolution last
@@ -1318,6 +1386,8 @@ let lastCast = null;
 const TEXS = () => { const out = new Set(); for (const sc of [scene, hscene]) sc.traverse(o => { if (o.material) for (const m of [].concat(o.userData.rich || o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap', 'emissiveMap']) if (m[k] && m[k].isCanvasTexture) out.add(m[k]); }); return out; };
 function applyTier(keepPx){
   const cast = tier > 0;
+  // Tier changes keep the rack's original curves and the same face atlas.
+  mainB.body.geometry = cast ? mainB.fullBody : (mainB.lowBody ||= tableTileGeometry());
   if (!keepPx) pxCap = startPx();
   renderer.shadowMap.type = tier === 2 ? T3.VSMShadowMap : T3.PCFSoftShadowMap; renderer.shadowMap.needsUpdate = true;
   for (const l of [spot, hspot]){
@@ -1348,12 +1418,13 @@ const NOGL = /[?&]nogl=1/.test(location.search); // test only: run every motion 
 function draw(moving){
   if (NOGL){ scene.updateMatrixWorld(); hscene.updateMatrixWorld(); cam.updateMatrixWorld(); hcam.updateMatrixWorld(); return; }
   renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
-  renderer.clear(true, true, true);
+  // Three clears color and depth when rendering the solid scene background.
+  // The rack covers the scissored area and clears its own depth below.
   // shadows are drawn again only when something that casts one has moved; a camera move reuses them
   const sh = shadowDirty > 0; if (sh) shadowDirty--;
   if (tier === 0) syncLite();
   scene.updateMatrixWorld();
-  if (tableTilesDirty){ fillBatch(mainB, tiles); tableTilesDirty = false; }
+  if (tableTilesDirty){ fillBatch(mainB, tiles); tableTilesDirty = false; tableValid = false; }
   // the board under your rack covers the bottom of the screen: the table is not drawn there only to be painted over
   const cut = handH > 0 && rackLedge.visible ? ledgeTop() : H;
   renderer.shadowMap.needsUpdate = sh;
@@ -1365,17 +1436,36 @@ function draw(moving){
     if (!moveFrom) moveFrom = t;
     // A deal always moves most of the table. On slow hardware don't wait for
     // another half-second of missed frames. Hold one scale until motion stops.
-    const slowDeal = dealPhase && tier === 0 && (rawAvg > 66 || (fps30 && !roomOn));
+    const slowDeal = dealPhase && tier === 0 && (rawAvg > 66 || (fps30 && !roomOn) || (window.TW_auto && lowGuess()));
     if (!smallOn && tableScale < 1 && (slowDeal || rawAvg > 45) && (dealPhase || (t - moveFrom > 400 && t - smallOff > 1000))){
       smallOn = true; smallFlips++;
       motionScale = slowDeal ? Math.min(.55, tableScale) : tableScale;
     }
   }
-  if (smallOn && tableScale < 1) drawTableSmall(motionScale, cut);
+  // Reuse a full-resolution GPU copy while the player hovers or drags.
+  // Limit this to Low and at most 8 MiB, and never read pixels back to JS.
+  const c = renderer.domElement;
+  const stable = !tier && !moving && !dealPhase && mode === 'game' && handH > 0 &&
+    S?.ui?.mode === 'discard' && c.width * c.height <= 2097152 && renderer.capabilities.isWebGL2;
+  if (!stable) tableValid = false;
+  if (tableValid){
+    lowMat.uniforms.t.value = tableCopy;
+    renderer.setScissor(0, H - cut, W, cut); renderer.setScissorTest(true);
+    renderer.render(lowScene, lowCam); renderer.setScissorTest(false);
+  } else if (smallOn && tableScale < 1) drawTableSmall(motionScale, cut);
   else {
     if (cut < H - 2){ renderer.setScissorTest(true); renderer.setScissor(0, H - cut, W, cut); }
     renderer.render(scene, cam);
     renderer.setScissorTest(false);
+    if (stable){
+      if (!tableCopy){
+        prepareTableScale();
+        tableCopy = new T3.FramebufferTexture(c.width, c.height);
+        tableCopy.generateMipmaps = false;
+      }
+      renderer.copyFramebufferToTexture(tmpV2.set(0, 0, 0), tableCopy);
+      tableValid = true;
+    }
   }
   if (handH > 0){
     hscene.updateMatrixWorld();
@@ -1400,8 +1490,8 @@ function drawTableSmall(sc, cut){
     if (lowTex) lowTex.dispose();
     lowTex = new T3.FramebufferTexture(bw, bh); lowTex.minFilter = lowTex.magFilter = T3.LinearFilter; lowTex.generateMipmaps = false;
     prepareTableScale();
-    lowMat.uniforms.t.value = lowTex;
   }
+  lowMat.uniforms.t.value = lowTex;
   renderer.setViewport(0, 0, (bw + .5) / pr, (bh + .5) / pr);
   renderer.setScissorTest(true); renderer.setScissor(0, (H - cut) * sc, (bw + .5) / pr, cut * sc + 1);
   renderer.render(scene, cam);
@@ -1426,20 +1516,38 @@ function setRoom(on){ roomOn = !!on; window.TW_room = roomOn; frameRoom(); wake(
 function setTableScale(v){ if (v !== tableScale) smallOn = false; tableScale = v; window.TW_tableScale = v; wake(); }
 /* the shaders the title screen never uses (your rack, the plaques and marks of a game) are built while the title waits,
    so starting a lesson or a game does not stall while they are made */
-let warmed = false;
+// Never compile the entire hand during one input task. Start the rack first,
+// then use spare time on the title for the remaining programs and portraits.
 function prewarm(){
-  if (warmed || !ok || NOGL) return; warmed = true;
-  try {
-    const t0 = performance.now();
-    for (let s = 1; s < 4; s++) loadPortrait(s);
-    for (const o of [rackGroup, rackLedge, tipDot, handB.body, handB.face, rackGlow]) if (o) renderer.compile(o, hcam, hscene);
-    for (const o of [...plaques.map(P => P.g), marker && marker.g, dealerDisc, pointer, newRing, ...patches]) if (o) renderer.compile(o, cam, scene);
-    if (!tier && tableScale < 1){
-      prepareTableScale();
-      renderer.compile(lowScene, lowCam);
-    }
-    window.TW_prewarm = Math.round(performance.now() - t0);
-  } catch (e){}
+  if (!ok || NOGL || mode !== 'home') return;
+  const work = [];
+  if (!tier && tableScale < 1) work.push(() => {
+    prepareTableScale();
+    renderer.compile(lowScene, lowCam);
+  });
+  for (const o of [handB.body, handB.face, rackGroup, rackLedge, tipDot, rackGlow]){
+    if (o) work.push(() => renderer.compile(o, hcam, hscene));
+  }
+  for (let s = 1; s < 4; s++) work.push(() => loadPortrait(s));
+  for (const o of [...plaques.map(P => P.g), marker && marker.g, dealerDisc, pointer, newRing, ...patches]){
+    if (o) work.push(() => renderer.compile(o, cam, scene));
+  }
+  let cost = 0;
+  function step(deadline){
+    if (mode !== 'home' || document.hidden || !ok) return;
+    const start = performance.now();
+    do {
+      try { work.shift()(); } catch (e) { return; }
+    } while (work.length && performance.now() - start < 5 && deadline?.timeRemaining() > 4);
+    cost += performance.now() - start;
+    if (work.length) schedule();
+    else window.TW_prewarm = Math.round(cost);
+  }
+  function schedule(){
+    if (window.requestIdleCallback) requestIdleCallback(step, { timeout: 500 });
+    else setTimeout(step, 40);
+  }
+  schedule();
 }
 /* ---------- moving tiles between the table and the rack ---------- */
 const fMain = () => (H / 2) / Math.tan(cam.fov * DEG / 2); // the table's camera draws the whole canvas
@@ -1844,7 +1952,7 @@ function updateHandFx(){
     h.rim.visible = sel || hint; h.rim.material = sel ? M.rim : M.rimSoft;
     if (h.id === tipId){ tipDot.visible = true; tipDot.position.set(h.tgt.x, b.y - Math.cos(LEAN) * STAND + .09, h.tgt.z + .6); }
   }
-  wake();
+  wake(false, true);
 }
 function pick(ev){
   if (!handH || mode !== 'game') return null;
@@ -1960,7 +2068,7 @@ function dragMove(ev){
   if (ins !== drag.ins || out !== drag.out){ drag.ins = ins; drag.out = out; sync(); }
   const y = out ? p.y + .15 : Math.min(p.y + .15, drag.home.y + (rows === 2 ? 1.4 : .5));
   h.tgt = { x: p.x, y, z: p.z, rx: UP - LEAN - (out ? 34 * DEG : 8 * DEG), ry: 0, rz: Math.max(-.2, Math.min(.2, (ev.clientX - drag.x0) * -.0012)), sc: out ? 1.04 : 1.03 };
-  h.tw = null; h.active = true; wake(); return true; // the tile follows the finger directly
+  h.tw = null; h.active = true; wake(false, true); return true; // the tile follows the finger directly
 }
 function dragEnd(ev){
   if (!drag) return;
@@ -2143,11 +2251,7 @@ function renderTileImages(n = 42){
 
 /* ---------- start ---------- */
 async function init(host){
-  // Request all four embedded fonts while WebGL chooses and creates its context.
-  const fonts = Promise.all([
-    document.fonts.load("40px TWbrush", '東'), document.fonts.load("40px TWserif", '1'),
-    document.fonts.load("600 40px TWdisplay", 'You 1'), document.fonts.load("40px TWbody", 'a')
-  ]);
+  const fonts = document.getElementById('boot').fontsReady;
   const params = new URLSearchParams(location.search), aa = params.get('aa'), q = params.get('q');
   const manual = q != null ? +q : typeof settings !== 'undefined' && settings.quality != null && settings.quality !== 'auto' ? +settings.quality : null;
   try {
@@ -2160,10 +2264,7 @@ async function init(host){
     }
     renderer = new T3.WebGLRenderer({ canvas, antialias: !low, alpha: false, powerPreference: 'high-performance' });
     window.TW_aa = !low;
-  } catch (e){
-    fonts.catch(() => {}); // no font consumer if WebGL failed
-    return false;
-  }
+  } catch (e){ return false; }
   renderer.outputColorSpace = T3.SRGBColorSpace; renderer.toneMapping = T3.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T3.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.autoClear = false;
   W = innerWidth; H = innerHeight;
@@ -2178,42 +2279,37 @@ async function init(host){
   const learned = window.TW_auto ? perfSaved() : null;
   if (learned && learned.tier < tier) tier = learned.tier; // size textures for the learned setting
   performance.mark('tw-i0');
-  await fonts;
   const tick = async p => { if (window.TWprog) TWprog(p); await new Promise(r => setTimeout(r, 0)); };
-  performance.mark('tw-fonts'); await tick(62);
+  // The SVG carries its own fonts and can decode alongside the UI fonts.
   helpersOn = !!settings.helpers;
-  await buildAtlas(); performance.mark('tw-atlas');
+  await tick(62);
+  await Promise.all([fonts.then(() => performance.mark('tw-fonts')), buildAtlas()]);
+  performance.mark('tw-atlas');
   await tick(78);
   // Upload the tile faces in a separate task before compiling the first frame.
   if (!tier){ renderer.initTexture(atlasTex); await tick(81); }
-  const tileGeometry = seg => {
-    const layer = (height, y) => {
-      const g = roundedBox(TW, height, TL, seg, .078).translate(0, y, 0);
-      return seg === 1 ? weldBevel(g) : g;
-    };
-    return merge([
-      layer(IVORY_H, TH / 2 - IVORY_H / 2),
-      layer(JADE_H + .01, -TH / 2 + JADE_H / 2 + .005),
-      new T3.BoxGeometry(TW - .07, .035, TL - .07).translate(0, SEAM_Y, 0)
-    ]);
-  };
-  bodyGeo = tileGeometry(tier ? 4 : 2);
+  const seg = tier ? 4 : 2;
+  bodyGeo = merge([
+    roundedBox(TW, IVORY_H, TL, seg, .078).translate(0, TH / 2 - IVORY_H / 2, 0),
+    roundedBox(TW, JADE_H + .01, TL, seg, .078).translate(0, -TH / 2 + JADE_H / 2 + .005, 0),
+    new T3.BoxGeometry(TW - .07, .035, TL - .07).translate(0, SEAM_Y, 0)
+  ]);
   rimGeo = roundedBox(TW, TH, TL, 2, .085);
   for (let t = 0; t < 42; t++) faceGeos.push(faceGeo(t));
   shadowGeo = new T3.PlaneGeometry(TW * 1.78, TL * 1.6);
   makeMaterials(); performance.mark('tw-mats');
   performance.mark('tw-env'); await tick(86);
-  buildTable(); buildRoom(); buildRack(); buildTiles();
-  // On Low the distant tiles need only a single bevel (228 vs 612 triangles
-  // per tile). Keep the full curve for the larger tiles in the rack.
-  mainB = makeBatch(scene, true, tier ? bodyGeo : tileGeometry(1));
+  buildTable(); buildCups(); buildRack(); buildTiles();
+  mainB = makeBatch(scene, true, bodyGeo);
   handB = makeBatch(hscene, false, bodyGeo);
   // nearest first, so the depth test turns away most of the cloth, rug and floor hidden under them (they were drawn first, then painted over)
   mainB.face.renderOrder = handB.face.renderOrder = -4;
   handB.body.renderOrder = mainB.body.renderOrder = -3;
   rackLedge.renderOrder = 1;
   felt.renderOrder = -2; rail.children.forEach(m => m.renderOrder = -1);
-  room.rug.renderOrder = 2; floor.renderOrder = 3;
+  // Low starts without the distant floor, rug or screens. Switching to a
+  // richer look builds them once, together with the other rich materials.
+  if (!tier) setRoom(false);
   // Both roots stay at identity. Recomputing them would force the entire
   // subtree to multiply its matrices again, even for stationary tiles.
   scene.matrixAutoUpdate = hscene.matrixAutoUpdate = false;
@@ -2335,7 +2431,7 @@ async function deal(showCard){
   }
 }
 function warmUp(){
-  setTimeout(() => window.requestIdleCallback ? requestIdleCallback(prewarm, { timeout: 2500 }) : prewarm(), 800);
+  setTimeout(prewarm, 500);
   // The loading screen already fades out. Leave the static Low title at full
   // brightness instead of redrawing the whole table for a second fade.
   expo = tier && !reduced() ? 0 : 1;

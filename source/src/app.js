@@ -30,18 +30,6 @@ function fadeHide(el, ms = 160){
   el._ft = setTimeout(() => { el.hidden = true; el.classList.remove('fading'); }, ms);
 }
 function fadeShow(el){ if (!el) return; clearTimeout(el._ft); el.classList.remove('fading'); el.hidden = false; }
-/* items that stay but move (the last-turns row): they slide to their new place instead of jumping */
-function flip(container, sel, key, change){
-  const before = new Map(); container.querySelectorAll(sel).forEach(e => before.set(e.dataset[key], e.getBoundingClientRect().left));
-  change();
-  if (reducedUI()) return;
-  container.querySelectorAll(sel).forEach(e => {
-    const b = before.get(e.dataset[key]); if (b == null) return;
-    const dx = b - e.getBoundingClientRect().left; if (Math.abs(dx) < 1) return;
-    e.style.transition = 'none'; e.style.transform = `translateX(${dx}px)`;
-    requestAnimationFrame(() => { e.style.transition = 'transform .22s cubic-bezier(.2,.7,.3,1)'; e.style.transform = ''; });
-  });
-}
 const helperMark = t => t < 27 ? `<i class="hm s${suitOf(t)}">${t % 9 + 1}</i>` : t < 31 ? `<i class="hm w">${'ESWN'[t - 27]}</i>` : '';
 function tileHTML(t, cls = ''){ return `<span class="tile f${t} ${cls}" data-t="${t}" title="${tName(t)}" role="img" aria-label="${tName(t)}">${settings.helpers ? helperMark(t) : ''}</span>`; }
 const rowHTML = (ts, cls = '') => `<div class="row">${ts.map(t => t === null ? '<span class="gap"></span>' : tileHTML(t, cls)).join('')}</div>`;
@@ -58,11 +46,17 @@ function render(){
   const canDiscard = ui.mode === 'discard';
   // the hand, mirrored as real buttons for keyboards and screen readers
   const hand = $('#hand');
-  const focusedId = document.activeElement && document.activeElement.closest && document.activeElement.closest('#hand .tile') ? document.activeElement.dataset.id : null;
   const ord = handOrder(), byId = new Map(me.hand.map(x => [x.id, x]));
   const one = (x, extra) => `<button class="tile ${extra}" data-id="${x.id}" role="option" tabindex="${canDiscard || ui.mode === 'chowpick' ? 0 : -1}" aria-label="${tName(x.t)}" aria-selected="${S.selected === x.id}"></button>`;
-  hand.innerHTML = S.turn === -1 ? '' : ord.ids.map((id, i) => one(byId.get(id), i >= ord.ids.length - ord.loose ? 'drawn' : '')).join('');
-  if (focusedId){ const f = hand.querySelector(`[data-id="${focusedId}"]`); if (f) f.focus(); }
+  const handMarkup = S.turn === -1 ? '' : ord.ids.map((id, i) => one(byId.get(id), i >= ord.ids.length - ord.loose ? 'drawn' : '')).join('');
+  // Most draws and throws belong to the other seats. Keep the keyboard
+  // buttons and their focus intact while our rack is unchanged.
+  if (hand._markup !== handMarkup){
+    const focusedId = document.activeElement?.closest('#hand .tile')?.dataset.id;
+    hand._markup = handMarkup;
+    hand.innerHTML = handMarkup;
+    if (focusedId) hand.querySelector(`[data-id="${focusedId}"]`)?.focus();
+  }
   // the action bar: the tile on offer, then one button per choice. Each button shows the set it makes and,
   // in small type, what it does for you; nothing else is printed above it, so nothing stacks up
   const acts = ui.actions || [], lvl = ui.level || callLevel(), showRec = (lvl === 'guided' && settings.coach === 2) || S.showRec || S.mode === 'tut';
@@ -105,7 +99,7 @@ function render(){
   swapFade($('#ghosts'), g);
   $('#bSort').hidden = !manualRack();
   $('#bReact').hidden = S.mode !== 'net';
-  renderRecent(); placeTags(); handPill(); renderOpps();
+  placeTags(); handPill(); renderOpps();
   const tense = S.turn !== -1 && (S.wasReady || S.wall.length < 16) ? 1 : 0;
   if (tense !== tenseNow){ tenseNow = tense; setTension(tense); }
   V.sync();
@@ -142,8 +136,14 @@ function handPill(){
    happy when they make a set, a big grin when they win, a wobble when they lose. Redrawn only when something changes. */
 function react(seat, expr, ms = 2000){
   if (!S || autotest) return;
-  (S.react = S.react || {})[seat] = { expr, until: ms === Infinity ? Infinity : Date.now() + ms };
-  render(); if (ms !== Infinity) setTimeout(() => S && render(), ms + 30);
+  // Expressions appear only on the portraits. The claim itself already
+  // syncs the 3D table, and a smile fading out should not do that again.
+  const reaction = { expr, until: ms === Infinity ? Infinity : Date.now() + ms };
+  (S.react = S.react || {})[seat] = reaction;
+  renderOpps(); placeSeatTags();
+  if (ms !== Infinity) setTimeout(() => {
+    if (S?.react?.[seat] === reaction){ renderOpps(); placeSeatTags(); }
+  }, ms + 30);
 }
 function exprOf(seat){
   const r = S.react && S.react[seat];
@@ -155,7 +155,7 @@ function renderOpps(){
   const on = S && S.mode !== 'lesson' && S.players;
   if (!on){ if (!el.hidden) fadeHide(el); el._k = ''; return; }
   const cards = [1, 2, 3].map(s => ({ s, e: exprOf(s), n: S.players[s].name, sc: S.players[s].score }));
-  const k = JSON.stringify(cards);
+  const k = S.turn + ':' + JSON.stringify(cards);
   if (el._k !== k){
     const old = el._e || {};
     el._k = k; el._e = Object.fromEntries(cards.map(c => [c.s, c.e]));
@@ -302,17 +302,7 @@ $('#bView').onclick = () => onTableView(!V.tableView);
 $('#bSort').onclick = () => sortOnce();
 function onTableView(on){ if (!S) return; V.setTableView(on); snd('pick'); render(); }
 
-/* ---------------- what follows the table: the newest discard, last turns, the Expert claim window ---------------- */
-function renderRecent(){
-  const el = $('#recent'); if (!el) return;
-  const items = S && S.turn !== -1 && S.mode !== 'lesson' ? S.recent || [] : [];
-  const k = items.map(r => r.id).join() + '|' + (S ? S.wall.length : '') + settings.helpers;
-  if (el._k === k) return; el._k = k;
-  if (!items.length && !(S && S.turn !== -1 && S.mode !== 'lesson')){ fadeHide(el, 200); el._ids = null; return; }
-  fadeShow(el);
-  flip(el, '.ri', 'id', () => el.innerHTML = `${items.map((r, i) => `<span class="ri ${i === items.length - 1 ? 'new' : ''} ${el._ids && !el._ids.includes(r.id) ? 'arrive' : ''}" data-id="${r.id}"><b style="--c:${SEAT[r.from].bright}">${r.from === 0 ? 'You' : S.players[r.from].name}</b>${tileHTML(r.t)}</span>`).join('')}<span class="rw">Wall ${S.wall.length}</span>`);
-  el._ids = items.map(r => r.id);
-}
+/* ---------------- the newest discard and the Expert claim window ---------------- */
 function placeFollowers(){
   const nw = $('#newest'); if (!nw) return;
   let n = S && S.newest && S.turn !== -1 ? S.newest : null;
@@ -581,10 +571,17 @@ function drawTab(){
       const key = sg.dataset.key;
       if (key === 'kind') setKind(v); else if (key === 'autoSort') setAutoSort(v); else settings[key] = v; if (key === 'pace') settings.paceChosen = true;
       if (key === 'quality') V.setTier(v); if (key === 'big') V.resize(); if (key === 'helpers' || key === 'kind') V.setHelpers(settings.helpers);
-      if (key === 'musicOn' || key === 'sfxOn'){ arm(); setVolumes(); refreshAudioButtons(); }
+      if (key === 'musicOn' || key === 'sfxOn') enableAudio(key, v);
       save(); snd('pick'); const top = el.scrollTop; drawTab(); el.scrollTop = top;
     }));
-    el.querySelectorAll('[data-sl]').forEach(i => i.oninput = () => { settings[i.dataset.sl] = +i.value; if (+i.value > 0) settings[i.dataset.sl + 'On'] = true; save(); arm(); setVolumes(); refreshAudioButtons(); if (i.dataset.sl === 'sfx') snd('place'); });
+    el.querySelectorAll('[data-sl]').forEach(i => i.oninput = () => {
+      const channel = i.dataset.sl, key = channel + 'On';
+      settings[channel] = +i.value;
+      enableAudio(key, +i.value > 0);
+      el.querySelectorAll(`[data-key="${key}"] button`).forEach(b => b.classList.toggle('on', b.dataset.v === String(settings[key])));
+      save();
+      if (channel === 'sfx') snd('place');
+    });
   }
 }
 /* small cards in the corner: one at a time, each up long enough to read */

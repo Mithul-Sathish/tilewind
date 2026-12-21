@@ -2,10 +2,16 @@
    v8 SKIN: corner buttons for music and sound, a sound on every button press, the wall count
    beside the wall, and the way back after looking around the table. Nothing here touches the rules.
    ========================================================= */
-if (settings.musicOn == null) settings.musicOn = settings.music > 0;
-if (settings.sfxOn == null) settings.sfxOn = settings.sfx > 0;
-if (settings.music <= 0) settings.music = .45;
-if (settings.sfx <= 0) settings.sfx = .8;
+for (const channel of ['music', 'sfx']){
+  const key = channel + 'On';
+  if (settings[key] == null || settings[channel] <= 0) settings[key] = settings[channel] > 0;
+}
+function enableAudio(key, on){
+  const channel = key === 'musicOn' ? 'music' : 'sfx';
+  if (on && settings[channel] <= 0) settings[channel] = channel === 'music' ? .45 : .8;
+  settings[key] = on;
+  arm(); setVolumes(); refreshAudioButtons();
+}
 
 /* music and sound, each one tap away, remembered */
 function audioButtons(host){
@@ -13,7 +19,7 @@ function audioButtons(host){
   host.innerHTML = `<button class="ib" data-aud="musicOn" aria-label="Music">${ICON.music}</button><button class="ib" data-aud="sfxOn" aria-label="Sound">${ICON.sound}</button>`;
   host.querySelectorAll('[data-aud]').forEach(b => b.onclick = e => {
     e.stopPropagation(); const k = b.dataset.aud;
-    settings[k] = !settings[k]; save(); arm(); setVolumes(); refreshAudioButtons();
+    enableAudio(k, !settings[k]); save();
     if (k === 'sfxOn' && settings.sfxOn) snd('press');
   });
   refreshAudioButtons();

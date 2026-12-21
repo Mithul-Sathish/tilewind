@@ -1,4 +1,4 @@
-import re,sys,json,os
+import re,sys,json,os,base64
 CMG = os.environ.get('TW_CMG') == '1'          # the Coolmath Games build: no friends/online, no share card, no URLs, the site's hooks
 CMG_DEBUG = os.environ.get('TW_CMG_DEBUG') == '1'  # test only: the Coolmath build with the test hooks left in
 old=open('v2.html').read()
@@ -40,9 +40,8 @@ ROOM_LINES = "  const room = (new URLSearchParams(location.search).get('room') |
 READY_LINE = "  window.TW_ready = true; performance.mark('tw-ready');\n"
 DEBUG_GLOBALS = 'window.TW_state = () => S;\nwindow.TW_themes = THEMES;\nwindow.TW_test = { analyzeDiscards, pickDiscardTile, humanClaim, claimOptions, chowTap, handOrder, groupSort, callCost, unseenFor };\nwindow.TW_net = NET;\nwindow.TW_api = { startLesson, firstQuestion, handOrder, onReorder, sortOnce, groupSort, callCost, setAutoSort, onTableView, onHold, PACE, setKind, weeklyNow, shareCard, rareReveal, COLLECTION, startGame, playOrResume, goHome, openBook, profile, settings, save, endWin, render, paintWin, callStroke, V };\nwindow.TW_autotest = (matches = 3) => new Promise(async res => {\n  autotest = true; let errors = 0;\n  for (let m = 0; m < matches; m++){\n    newMatch(); S.players[0].isHuman = false;\n    try { await runMatch(); } catch(e){ errors++; console.error(e); }\n  }\n  autotest = false; goHome(); res({ errors });\n});\n'
 js = "(() => {\n'use strict';\nif (!window.THREE){ document.getElementById('bootMsg').textContent = 'The game could not load. Try reloading the page.'; return; }\n"
-js += "const FONT_CSS = " + repr(re.sub(r"@font-face\{[^}]*font-style:italic[^}]*\}", '', open('build/fonts.css').read())) + ";\n"  # for the tile faces, drawn as SVG: they never use the italic
-js += ""
-js = js
+# Reuse the embedded face fonts in the SVG atlas.
+js += "const FONT_CSS = document.getElementById('tw-face-fonts').textContent;\n"
 js += "const ICON = " + json.dumps({k: icon(k) for k in ICONS}) + ";\n"
 js += names + src('meta.js') + src('faces.js') + src('sound.js') + core + src('view3d.js') + src('flow.js') + src('app.js') + src('challenge.js') + src('advanced.js') + src('more.js') + src('goals.js') + src('lesson.js') + src('net.js') + src('netui.js') + src('online.js') + src('rules.js') + src('skin.js') + src('credits.js') + (src('cmg.js') if CMG else '')
 js += """
@@ -88,7 +87,7 @@ if CMG:
     if not CMG_DEBUG:
         js=rep(js, DEBUG_GLOBALS, '')                                   # no test hooks on the page
         for a, b in [("window.TW_net = NET;", ""), ("window.TW_V = {", "const TW_V_ = {"), ("window.TW_dragdbg = ", "const TW_dragdbg_ = "),
-                     ("window.TW_lesson = () => LS;", ""), ("window.TW_music = pl;", "")]:
+                     ("window.TW_lesson = () => LS;", "")]:
             js=rep(js, a, b)
     js=js.replace('location.search', "''")                              # no address options at all (room, online, test switches)
     js=rep(js, "'Not in this preview. Use mithul-sathish.github.io/tilewind'", "'Not available here.'")
@@ -115,16 +114,18 @@ if os.environ.get('TW_MIN', '1') != '0':
         else: print('esbuild failed, game code left unminified:', r.stderr.decode()[:400])
     else: print('esbuild not found: game code left unminified')
     assert '</script' not in js.lower()
+# Ship the recording in the same file, outside the JavaScript parser.
+track = '<script id="tw-track" type="audio/mpeg">' + base64.b64encode(open('audio/aria.mp3','rb').read()).decode('ascii') + '</script>'
 if CMG:
     # Coolmath: no PeerJS (no outside servers, no browser-to-browser links), no Friends or Online buttons, no share card,
     # the title in a real head, and nothing written over the normal build
     shell=rep(shell, '<title>Tilewind Mahjong</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n', '')
-    shell=rep(shell, '</style>', '#hFriends,#hOnline,[data-share]{display:none!important}\n</style>')
-    out=shell+'<script>\n'+three+'\n</script>\n<script>TWprog(55)</script>\n<script>\n'+js+'</script>\n'
+    shell=rep(shell, '/*@PORTAL@*/', '#hFriends,#hOnline,[data-share]{display:none!important}')
+    out=shell+'<script>\n'+three+'\n</script>\n<script>TWprog(55)</script>\n<script>\n'+js+'</script>\n'+track
     assert 'github.io' not in out and 'peerjs.com' not in out and 'PeerJS' not in out
     open(os.environ.get('TW_OUT','build/coolmath.html'),'w').write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tilewind Mahjong</title></head><body>'+out+'</body></html>')
     print(len(out)); sys.exit(0)
-out=shell+'<script>\n'+three+'\n</script>\n<script>TWprog(45)</script>\n<script>\n/*! PeerJS 1.5.4, MIT License, https://github.com/peers/peerjs */\n'+peer+'\n</script>\n<script>TWprog(55)</script>\n<script>\n'+js+'</script>\n'
+out=shell+'<script>\n'+three+'\n</script>\n<script>TWprog(45)</script>\n<script>\n/*! PeerJS 1.5.4, MIT License, https://github.com/peers/peerjs */\n'+peer+'\n</script>\n<script>TWprog(55)</script>\n<script>\n'+js+'</script>\n'+track
 open('index.html','w').write(out)
 open(__import__('os').environ.get('TW_OUT','build/test.html'),'w').write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>'+out+'</body></html>')
 print(len(out))
