@@ -13,7 +13,7 @@
       <h3>Fonts</h3>
       <p><b>Fraunces</b>, <b>Cormorant Garamond</b>, <b>Lato</b> and <b>Yuji Boku</b>. Each is shared under the SIL Open Font License 1.1.</p>
       <h3>Sound</h3>
-      <p>Kimiko Ishizaka plays the Aria from J. S. Bach’s <i>Goldberg Variations</i>. The 2012 Open Goldberg recording is in the public domain (CC0).</p>
+      <p>Kimiko Ishizaka plays Variation 1 from J. S. Bach’s <i>Goldberg Variations</i>. The 2012 Open Goldberg recording is in the public domain (CC0).</p>
       <div class="sbtns" style="margin-top:18px"><button class="tbtn" data-credback>Back to Settings</button></div>
     </div>`;
   const drawTab0 = drawTab;

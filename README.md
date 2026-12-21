@@ -11,7 +11,7 @@ Solve all 5 puzzles in a stage to earn its stamp and a tile back. Choose Bamboo,
 
 ## Music
 
-Kimiko Ishizaka plays the Aria from Bach’s *Goldberg Variations*. Both builds include the [public-domain recording](source/audio/README.md). It starts on a player gesture. The music and sound effects have separate controls. Hiding the tab or starting a Coolmath ad pauses playback.
+Kimiko Ishizaka plays Variation 1 from Bach’s *Goldberg Variations*. Both builds include the [public-domain recording](source/audio/README.md). It starts on a player gesture. The music and sound effects have separate controls. Hiding the tab or starting a Coolmath ad pauses playback.
 
 ## Building
 
@@ -47,7 +47,7 @@ The fonts live in `source/build/fonts*.css`, already cut down to the characters 
 | throw-preview | previewing different throws updates winning tiles and hidden counts without changing the hand, then checks a completed set on the results card |
 | daily-rematch | the same starting tiles on each try, alternate first throws and saved best scores at 800×600 and 390×844 |
 | newplayer-hand | a new player's first real hand, played by taps |
-| audio-controls | verifies recorded playback, independent sound and music toggles, saved volume and pausing for an ad |
+| audio-controls | verifies recorded playback and looping, independent sound and music toggles, saved volume and pausing for an ad |
 | coolmath-check | the Coolmath version has no test hooks, no addresses or links, no Friends or Online, and sends Coolmath's start events |
 | chromebook-sample | time to the title, long browser tasks after loading, and frame times on a school-Chromebook profile (ChromeOS, Intel UHD 600, CPU 4x slower). The numbers are for reading: a machine with no graphics chip draws far slower than a real Chromebook |
 

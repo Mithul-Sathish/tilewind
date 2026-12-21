@@ -1,15 +1,15 @@
 # Music
 
-`aria.mp3` is a 148.6-second edit of Kimiko Ishizaka’s piano performance of the Aria from Johann Sebastian Bach’s *Goldberg Variations*, BWV 988. The composition is in the public domain. The [Open Goldberg Variations project](https://opengoldbergvariations.org/) released the 2012 recording under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Its ISRC is QMNYZ1200001.
+Kimiko Ishizaka plays Variation 1 from Johann Sebastian Bach’s *Goldberg Variations*, BWV 988. She recorded it at Teldex Studio in Berlin for the [Open Goldberg Variations](https://opengoldbergvariations.org/) project in 2012. The composition is in the public domain and the recording was released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Its ISRC is QMNYZ1200002.
 
-The [original MP3](https://github.com/guilhermegirardi-projetos/adagio-trilhas/blob/main/bach/goldberg_aria_kimiko_ishizaka.mp3) has Git blob ID `b8688c4c21720538da79d1ab82c649a738abdd8a`. We kept the first statement of the opening section and the final statement of the second section so the full piece plays without repeats. The edit joins the two passages during a pause and preserves the pianist’s closing cadence. Cover art and metadata are omitted.
+The [original FLAC](https://github.com/kelvinlim/audio-compare/blob/656a3f5b6386500a2e68aad789044fb2a2989d83/assets/tracks/goldberg-variatio-1.flac) and [license information](https://github.com/kelvinlim/audio-compare/blob/656a3f5b6386500a2e68aad789044fb2a2989d83/assets/tracks/LICENSE) are mirrored in the audio-compare repository. The FLAC has Git blob ID `355014cd6914854c7eb496f98b3e9d1e30836a3e`.
 
-The distributed audio is mono at 24 kHz and 48 kb/s. The build embeds it directly after the scripts. It needs no external player, service or network request. A browser media element decodes it during playback and uses a separate gain control from the effects in Web Audio.
+`variation-1.mp3` keeps the full performance at its original tempo, including both repeats. The edit trims only room tone, fades the edges and matches the previous track’s loudness at −24 LUFS. Both builds embed the same 115.2-second mono recording at 32 kHz and 56 kb/s. It plays offline through one browser audio element, with separate controls for music and effects.
 
-To reproduce the edit, run the following command from this folder with the original file as `original.mp3` and FFmpeg with libsoxr and libmp3lame installed.
+To reproduce the edit, save the FLAC here as `variation1.flac` and run this command with FFmpeg, libsoxr and libmp3lame installed.
 
 ```sh
-ffmpeg -v error -y -i original.mp3 \
-  -filter_complex '[0:a]asplit=2[a][b];[a]atrim=start=1.5:end=73.3,asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st=71.74:d=0.06[first];[b]atrim=start=221:end=297.8,asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st=75:d=1.8[second];[first][second]concat=n=2:v=0:a=1,volume=5dB,aresample=24000:resampler=soxr[m]' \
-  -map '[m]' -map_metadata -1 -ac 1 -c:a libmp3lame -b:a 48k -compression_level 0 aria.mp3
+ffmpeg -nostdin -hide_banner -loglevel error -y -i variation1.flac -map 0:a:0 -map_metadata -1 \
+  -af 'atrim=start=0.1:end=115.3,asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st=114.1:d=1.1,pan=mono|c0=0.5*c0+0.5*c1,volume=-1.5dB,aresample=32000:resampler=soxr' \
+  -ac 1 -ar 32000 -c:a libmp3lame -b:a 56k -compression_level 0 variation-1.mp3
 ```

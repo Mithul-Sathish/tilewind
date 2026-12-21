@@ -115,7 +115,7 @@ if os.environ.get('TW_MIN', '1') != '0':
     else: print('esbuild not found: game code left unminified')
     assert '</script' not in js.lower()
 # Ship the recording in the same file, outside the JavaScript parser.
-track = '<script id="tw-track" type="audio/mpeg">' + base64.b64encode(open('audio/aria.mp3','rb').read()).decode('ascii') + '</script>'
+track = '<script id="tw-track" type="audio/mpeg">' + base64.b64encode(open('audio/variation-1.mp3','rb').read()).decode('ascii') + '</script>'
 if CMG:
     # Coolmath: no PeerJS (no outside servers, no browser-to-browser links), no Friends or Online buttons, no share card,
     # the title in a real head, and nothing written over the normal build

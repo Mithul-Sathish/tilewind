@@ -84,6 +84,19 @@ const { chromium } = require('playwright');
     assert.equal(await volume.inputValue(), '0.25');
     await playing();
 
+    // Cross the actual loop point with effects muted. The new opening must
+    // come through the original music source without another user gesture.
+    await page.evaluate(() => {
+      const song = audioProbe.track;
+      song.currentTime = song.duration - .6;
+    });
+    await page.waitForFunction(() => {
+      const song = audioProbe.track;
+      return !song.seeking && !song.paused && song.currentTime > .3 &&
+        song.currentTime < song.duration / 2 && audioProbe.signal();
+    });
+    assert.deepEqual(await page.evaluate(() => [audioProbe.sources, audioProbe.starts]), [1, 0]);
+
     await ad('adBreakStart');
     await page.waitForFunction(() => audioProbe.context.state === 'suspended' && audioProbe.track.paused);
     const snapshot = () => page.evaluate(() => [audioProbe.context.currentTime, audioProbe.starts, audioProbe.plays]);
