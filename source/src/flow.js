@@ -135,8 +135,10 @@ const gentleTable = () => S.mode === 'play' && S.diff === 0 && (profile.kind ===
 function gentleThrow(pi){
   if (!gentleTable() || pi === 0) return null;
   const me = S.players[0]; if (me.hand.length % 3 !== 1) return null;
-  const c = countsOf(me.hand); if (shanten(c, me.melds.length) !== 0) return null;
-  const waits = waitsOf(c, me.melds.length), x = S.players[pi].hand.find(h => waits.includes(h.t));
+  // The coach has already checked this same hand after the player's throw.
+  const { waits } = coachHand();
+  if (!waits.length) return null;
+  const x = S.players[pi].hand.find(h => waits.includes(h.t));
   return x && rnd() < (window.TW_feed != null ? window.TW_feed : .4) ? x.id : null;
 }
 function gentleClaim(pi, t, o){
@@ -213,15 +215,19 @@ async function playHand(st){
     S.turn = turn;
     S.resumeAt = { turn, needDraw, kongDraw }; saveResume(S.resumeAt); if (S.mode === 'net') NET.saveBackup(S.resumeAt);
     const pc = pace(), think = (pc.think[0] + Math.random() * (pc.think[1] - pc.think[0])) / pc.f; // sleep() scales it back by the pace
+    // waitHuman draws a solo player's updated rack and controls together.
+    // Only render ahead of it when a turn can pause first (a bot, network
+    // play or the opening guided explanation).
+    const showEarly = !p.isHuman || S.mode === 'net' || (S.mode === 'tut' && !S.tutStep);
     if (needDraw){
       const tile = drawTile(p, kongDraw);
       if (!tile) return endDraw();
       p.hand.push(tile); p.drawnId = tile.id; // the enlarged copy of the last discard stays until the next one replaces it
       if (p.isHuman) noteNew(tile.id);
       if (p.isHuman) snd('draw'); else if (S.mode === 'net') NET.fx('snd', { sk: 'draw' }, turn);
-      render();
+      if (showEarly) render();
       if (!p.isHuman && !NET.live(turn)){ await sleep(think * .45); await V.whenLanded(tile.id, 700); if (my !== token) throw ABORT; } // the drawn tile is in the hand before it can be thrown
-    } else render();
+    } else if (showEarly) render();
     const so = selfOptions(turn, needDraw);
     let action;
     if (p.isHuman && p.flowers.length && !profile.seenFlower && !autotest){ profile.seenFlower = true; save(); const f = p.flowers[p.flowers.length - 1]; say(`You got a bonus tile: ${tileHTML(f.t)} ${tName(f.t)}. Bonus tiles are set aside, and you get a new tile instead. If its number matches your seat, it doubles your points.`, 0, { keep: true }); }
@@ -700,15 +706,19 @@ function showSay(o, rackOnly){
 function sayNext(){
   if (!S) return;
   const n = S.sayQ && S.sayQ.shift();
-  if (n) showSay({ text: n.text, until: Date.now() + n.ms, keep: !!n.opt.keep, alive: n.opt.alive || null }); else { S.say = null; render(); }
+  // A queued message can expire while the rack is moving. Changing the
+  // words alone doesn't affect the discards or the other three seats.
+  if (n) showSay({ text: n.text, until: Date.now() + n.ms, keep: !!n.opt.keep, alive: n.opt.alive || null }, true);
+  else { S.say = null; render({ rackOnly:true }); }
 }
 function hint(){
   if (!S || !S.ui) return;
   if (S.ui.mode === 'discard'){
     const c = (S.ui.choices || analyzeDiscards(0, { defend: S.diff >= 1 }))[0]; if (!c) return;
-    S.hintId = pickDiscardTile(0, c.t); say(`Tip: throw away ${tileHTML(c.t)}${tipWhy(c.t)}.`, 0, { alive: () => S.ui && S.ui.mode === 'discard' });
-    setTimeout(() => { if (S && S.hintId){ S.hintId = null; render(); } }, 2600);
-  } else if (S.ui.mode === 'claim'){ S.showRec = true; render(); }
+    S.hintId = pickDiscardTile(0, c.t); say(`Tip: throw away ${tileHTML(c.t)}${tipWhy(c.t)}.`, 0, { rackOnly:true, alive: () => S.ui && S.ui.mode === 'discard' });
+    const ui = S.ui;
+    setTimeout(() => { if (S?.ui === ui && S.hintId != null){ S.hintId = null; render({ rackOnly:true }); } }, 2600);
+  } else if (S.ui.mode === 'claim'){ S.showRec = true; render({ rackOnly:true }); }
 }
 
 /* ---------------- the guided first hand ---------------- */
@@ -1056,7 +1066,15 @@ function resultSlip(w, parts, x){
 /* ---------------- your rack: the order you keep your tiles in ----------------
    Auto sort On keeps the rack sorted; Off keeps exactly the order you set for the whole hand, and a tile you have
    not placed yet waits apart on the right. The order is saved with the match, so it survives calls and a reload. */
-function sortedIds(tiles){ return settings.sortStyle === 'sets' ? groupSort(tiles).ids : sortTiles(tiles.slice()).map(x => x.id); }
+// The keyboard rack, table layout and highlight all ask for the same
+// grouped hand. Keep one result and return fresh arrays for the loose draw.
+let groupedOrder;
+function sortedIds(tiles){
+  if (settings.sortStyle !== 'sets') return sortTiles(tiles.slice()).map(x => x.id);
+  const key = tiles.map(x => x.id + ':' + x.t).join(',');
+  if (groupedOrder?.key !== key) groupedOrder = { key, ids:groupSort(tiles).ids };
+  return groupedOrder.ids.slice();
+}
 const manualRack = () => !!S && (S.manual || settings.autoSort === 'off');
 function handOrder(){
   const me = S.players[0], drawn = me.hand.find(x => x.id === me.drawnId);

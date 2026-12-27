@@ -77,25 +77,61 @@ const { chromium } = require('playwright');
     const before = await match();
     await page.click('#bPlan');
     const planner = page.locator('.planner');
-    const helpful = () => planner.locator('.plan-draws > span').evaluateAll(tiles =>
+    const helpful = () => planner.locator('.plan-draws > *').evaluateAll(tiles =>
       tiles.map(el => [+el.querySelector('.tile').dataset.t, +el.querySelector('b').textContent]));
     assert.deepEqual(await helpful(), [[3,3], [6,2]]);
     assert.match(await planner.locator('.plan-outcome p').textContent(), /5 hidden tiles could finish/);
     assert.ok(await page.locator('#screen-game').evaluate(el => el.inert));
     const tryType = t => planner.locator('[data-try]:has(.tile.f' + t + ')').first();
+    const draws = planner.locator('[data-win-draw]');
+    const groups = planner.locator('.plan-groups');
+    const shown = () => groups.locator('.plan-group').evaluateAll(rows =>
+      rows.map(row => [...row.querySelectorAll('.tile')].map(tile => +tile.dataset.t)));
+    const marked = () => groups.locator('.plan-key').evaluateAll(tiles => tiles.map(tile => +tile.dataset.t));
+    assert.equal(await draws.count(), 2);
+    await draws.first().click({delay:650});
+    assert.ok(await page.locator('#info').isVisible());
+    assert.equal(await groups.count(), 0, 'A long press should only explain the tile.');
+    await tryType(7).click();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.winDraw), '3');
+    await page.keyboard.press('Enter');
+    assert.match(await planner.locator('.plan-outcome p').textContent(), /4 of Characters.*4 sets and 1 pair/);
+    assert.deepEqual(await marked(), [3]);
+    assert.match(await groups.locator('.plan-group').first().getAttribute('aria-label'), /4 of Characters completes/);
+    assert.match(await planner.getByRole('status').textContent(), /4 of Characters.*4 sets and 1 pair/);
+    assert.deepEqual(await shown(), [[3,4,5],[9,10,11],[18,19,20],[31,31,31],[27,27]]);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Space');
+    assert.deepEqual(await marked(), [6]);
+    assert.deepEqual(await shown(), [[4,5,6],[9,10,11],[18,19,20],[31,31,31],[27,27]]);
+    await draws.last().click();
+    assert.equal(await groups.count(), 0);
+    assert.match(await planner.locator('.plan-outcome p').textContent(), /5 hidden tiles/);
     await tryType(5).dblclick();
+    assert.equal(await draws.count(), 0); // A helpful tile would not win yet.
     assert.match(await planner.locator('.plan-choice').textContent(), /2 tiles from winning/);
     assert.match(await planner.locator('.plan-last').textContent(), /1 tile from winning/);
     assert.match(await planner.locator('.plan-last').textContent(), /5 hidden tiles/);
     await tryType(4).click();
     assert.match(await planner.locator('.plan-outcome p').textContent(), /2 hidden tiles could finish/);
     assert.deepEqual(await helpful(), [[6,2]]);
+    await draws.first().click();
+    assert.deepEqual(await marked(), [6]);
+    assert.deepEqual(await shown(), [[5,6,7],[9,10,11],[18,19,20],[31,31,31],[27,27]]);
     for (const [width,height] of [[800,600],[390,844],[1366,768]]){
       await page.setViewportSize({width,height});
       if (process.argv[3]) await page.screenshot({path: process.argv[3] + "/plan-" + width + ".png", animations:"disabled"});
+      assert.ok(await groups.evaluate(el => [...el.querySelectorAll('.tile')].every(tile => {
+        const r = tile.getBoundingClientRect();
+        return r.width >= 24 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+      })), 'The entire winning hand should be visible');
       assert.ok(await planner.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       assert.equal(await planner.locator('button[data-try]').count(), 14);
     }
+    await tryType(7).click();
+    assert.equal(await groups.count(), 0, 'Switching throws should clear the previous example.');
+    assert.deepEqual(await helpful(), [[3,3],[6,2]]);
     await planner.locator('h2').click();
     await page.keyboard.press('Escape');
     await planner.waitFor({ state:'detached' });
@@ -150,6 +186,6 @@ const { chromium } = require('playwright');
     assert.match(await highlight.textContent(), /3 Red Dragons/);
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] + '/set-highlight.png', animations: 'disabled' });
     assert.deepEqual(errors, []);
-    console.log('Throw preview passed. Switching tiles updates winning tiles and counts without changing the hand.');
+    console.log('Throw preview passed. Switching throws and winning draws updates groups and counts without changing the hand.');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

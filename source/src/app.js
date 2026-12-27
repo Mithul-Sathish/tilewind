@@ -58,17 +58,22 @@ function render({ rackOnly = false } = {}){
   // the hand, mirrored as real buttons for keyboards and screen readers
   const hand = $('#hand');
   const ord = handOrder(), byId = new Map(me.hand.map(x => [x.id, x]));
-  const one = (x, extra) => `<button class="tile ${extra}" data-id="${x.id}" role="option" tabindex="${canDiscard || ui.mode === 'chowpick' ? 0 : -1}" aria-label="${tName(x.t)}" aria-selected="false"></button>`;
-  const handMarkup = S.turn === -1 ? '' : ord.ids.map((id, i) => one(byId.get(id), i >= ord.ids.length - ord.loose ? 'drawn' : '')).join('');
+  const tab = canDiscard || ui.mode === 'chowpick' ? 0 : -1;
+  const handKey = S.turn === -1 ? '' : ord.loose + '/' + ord.ids.map(id => id + ':' + byId.get(id).t).join(',');
   // Most draws and throws belong to the other seats. Keep the keyboard
   // buttons and their focus intact while our rack is unchanged.
-  if (hand._markup !== handMarkup){
+  if (hand._key !== handKey){
     const focusedId = document.activeElement?.closest('#hand .tile')?.dataset.id;
-    hand._markup = handMarkup;
-    hand.innerHTML = handMarkup;
+    hand._key = handKey;
+    hand.innerHTML = S.turn === -1 ? '' : ord.ids.map((id, i) =>
+      `<button class="tile ${i >= ord.ids.length - ord.loose ? 'drawn' : ''}" data-id="${id}" role="option" tabindex="${tab}" aria-label="${tName(byId.get(id).t)}" aria-selected="false"></button>`).join('');
     hand._selected = null;
     if (focusedId) hand.querySelector(`[data-id="${focusedId}"]`)?.focus();
+  } else if (hand._tab !== tab){
+    // A Pung or Chow already moved the tiles. Just enable the same buttons.
+    for (const b of hand.children) b.tabIndex = tab;
   }
+  hand._tab = tab;
   // The same buttons stay focused when a player compares two possible throws.
   if (hand._selected !== S.selected){
     if (hand._selected != null) hand.querySelector(`[data-id="${hand._selected}"]`)?.setAttribute('aria-selected', 'false');
@@ -110,7 +115,9 @@ function render({ rackOnly = false } = {}){
       const label = preview ? 'After this throw, you need' : '1 tile from winning! You need';
       g = `<span class="near ready">${label}</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
     } else if (settings.coach === 2 && me.hand.length){
-      const st = preview ? preview.sh : stepsToWin();
+      // The coach just scored each possible throw. Reuse the minimum
+      // distance even when defensive advice ranks a different tile first.
+      const st = preview ? preview.sh : ui.choices?.length ? Math.min(...ui.choices.map(c => c.sh)) : stepsToWin();
       if (st > 0 && st < 9) g = `<span class="near dim"><b>${st + 1}</b> tiles from winning</span>`;
     }
   }
@@ -125,7 +132,9 @@ function render({ rackOnly = false } = {}){
   placeCallout();
   if (S.mode === 'net'){ NET.push(); drawTimer(); }
 }
-const cssPx = n => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)) || 0;
+// resize() writes both measurements inline. Reading computed style here
+// would flush layout immediately after inserting the claim buttons.
+const cssPx = n => parseFloat(document.documentElement.style.getPropertyValue(n)) || 0;
 /* the top edge of your own name plate on screen (it sits on the table just above the strip) */
 function plaqueTop(){ const q = S && S.mode !== 'lesson' ? V.plaqueXY(0) : null; return q ? q.y - 18 : innerHeight - cssPx('--handH') - cssPx('--stripH'); }
 /* the action bar lives in the strip between your name plate and your rack. On a narrow phone the strip is full,
@@ -172,15 +181,27 @@ function exprOf(seat){
 function renderOpps(){
   const el = $('#opps'); if (!el) return;
   const on = S && S.mode !== 'lesson' && S.players;
-  if (!on){ if (!el.hidden) fadeHide(el); el._k = ''; return; }
-  const cards = [1, 2, 3].map(s => ({ s, e: exprOf(s), n: S.players[s].name, sc: S.players[s].score }));
-  const k = S.turn + ':' + JSON.stringify(cards);
-  if (el._k !== k){
-    const old = el._e || {};
-    el._k = k; el._e = Object.fromEntries(cards.map(c => [c.s, c.e]));
-    el.innerHTML = cards.map(c => `<div class="opp ${old[c.s] && old[c.s] !== c.e && c.e !== 'idle' && c.e !== 'think' ? 'pop' : ''} ${S.turn === c.s ? 'on' : ''}" data-seat="${c.s}" style="--c:${SEAT[c.s].lac}">${faceHTML(c.s, c.e)}<span><b>${c.n}</b><small>${c.sc}</small></span></div>`).join('');
+  if (!on){ if (!el.hidden) fadeHide(el); return; }
+  // A reaction changes just one portrait. Keep the other two SVG trees
+  // and all the seat labels in place when a tile changes hands.
+  if (!el.children.length){
+    el.innerHTML = [1, 2, 3].map(s => `<div class="opp" data-seat="${s}" style="--c:${SEAT[s].lac}"><span></span><span><b></b><small></small></span></div>`).join('');
   }
-  fadeShow(el);
+  for (const card of el.children){
+    const s = +card.dataset.seat, p = S.players[s], expr = exprOf(s);
+    card.classList.toggle('on', S.turn === s);
+    if (card._expr !== expr || card._name !== p.name || card._mode !== S.mode){
+      card.classList.toggle('pop', !!card._expr && card._expr !== expr && expr !== 'idle' && expr !== 'think');
+      card.firstElementChild.outerHTML = faceHTML(s, expr);
+      if (card._name !== p.name) card.lastElementChild.firstElementChild.textContent = p.name;
+      card._expr = expr; card._name = p.name; card._mode = S.mode;
+    }
+    if (card._score !== p.score){
+      card.lastElementChild.lastElementChild.textContent = p.score;
+      card._score = p.score;
+    }
+  }
+  if (el.hidden || el.classList.contains('fading')) fadeShow(el);
 }
 function placeCallout(){
   const el = $('#callout'), c = S && S.callout;
@@ -333,9 +354,10 @@ function placeFollowers(){
   const nw = $('#newest'); if (!nw) return;
   let n = S && S.newest && S.turn !== -1 ? S.newest : null;
   if (n && V.flying(n.id)) n = null; // the copy appears once the throw has landed, so only one thing moves at a time
-  if (n && !S.claimWin && V.tilePx(n.id) >= 26) n = null; // v11: a throw you can read on the table is not copied over it; the copy comes back when it can be claimed or the table is small
+  const px = n ? V.tilePx(n.id) : 0;
+  if (n && !S.claimWin && px >= 26) n = null; // v11: a throw you can read on the table is not copied over it; the copy comes back when it can be claimed or the table is small
   if (!n){ if (!nw.hidden){ fadeHide(nw, 160); nw._k = ''; } return; }
-  const px = V.tilePx(n.id), w = Math.round(Math.max(44, Math.min(70, px * 1.55))), k = n.id + ':' + w + ':' + !!S.claimWin + settings.helpers;
+  const w = Math.round(Math.max(44, Math.min(70, px * 1.55))), k = n.id + ':' + w + ':' + !!S.claimWin + settings.helpers;
   if (nw._k !== k){
     nw._k = k; fadeShow(nw); nw.classList.toggle('open', !!S.claimWin);
     nw.innerHTML = `${tileHTML(n.t)}<b style="--c:${SEAT[n.from].bright}">${n.from === 0 ? 'You' : S.players[n.from].name}</b>${S.claimWin ? `<i class="cw" style="--ms:${Math.max(0, S.claimWin.until - Date.now())}ms"></i>` : ''}`;
@@ -371,7 +393,7 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('#info')) 
   document.addEventListener('pointerdown', e => {
     clearTimeout(timer);
     inspected = null;
-    const option = e.target.closest('.ch-option');
+    const option = e.target.closest('.ch-option, [data-try], [data-win-draw]');
     const t = option ? option.querySelector('.tile[data-t]') : e.target.closest('.tile[data-t]');
     if (!t || e.target.closest('#hand')) return;
     const x = e.clientX, y = e.clientY;
@@ -383,7 +405,7 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('#info')) 
   });
   window.addEventListener('pointerup', () => clearTimeout(timer));
   window.addEventListener('pointercancel', () => { clearTimeout(timer); inspected = null; });
-  // Releasing a long press on a puzzle choice must not spend a guess.
+  // Inspecting a puzzle or planner tile must not also choose it.
   // The next pointerdown clears this guard. Keyboard clicks have zero detail.
   document.addEventListener('click', e => {
     if (e.detail && inspected?.contains(e.target)){

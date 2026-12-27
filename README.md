@@ -8,7 +8,9 @@ Choose **Play a mix** to get 5 puzzles from all 3 players. Each mix ends with a 
 
 Solve all 5 puzzles in a stage to earn its stamp and a tile back. Choose Bamboo, Sunset or Orchid on the results screen or later in **Collection → Tables**. Practice leaves your match and XP alone. If you reload during a regular deal, **Continue** restores the same tiles. When you open a downloaded copy, Tilewind also keeps a one-use backup in the same tab in case a reload loses a save.
 
-On your turn, open **Try a throw** to compare tiles before throwing one away. Tap any tile to see how close you would be to winning and which draws would help. Hidden copies include tiles in other players’ hands. The planner only uses what you can see. Choose **Back to my hand** to return with your tiles and your selection unchanged. The planner is available in solo matches when the only decision is which tile to throw.
+On your turn, open **Try a throw** to compare tiles before throwing one away. Tap any tile to see how close you would be to winning and which draws would help. If a draw would win, tap it to see the sets and pair it would make, or all 7 pairs. A gold border marks the winning tile. With the keyboard, press the down arrow to reach the winning draws, then press Enter to show an example.
+
+Hidden copies include tiles in other players’ hands. The planner only uses what you can see. Choose **Back to my hand** to return with your tiles and your selection unchanged. The planner is available in solo matches when the only decision is which tile to throw.
 
 `index.html` is the whole game in one file. `coolmath.html` is the same game built for Coolmath Games (see below).
 `source/` holds the parts both are built from.
@@ -46,12 +48,13 @@ The fonts live in `source/build/fonts*.css`, already cut down to the characters 
 | autotest-normal, autotest-coolmath | 3 whole matches played by the computer, with no errors |
 | lesson-1366x768, lesson-800x600-coolmath | the 10-step lesson and the guided hand, played by taps, on a laptop and in Coolmath's 800x600 frame |
 | file-recovery | missing saves on local file reloads, newer progress, completed games and disabled storage |
-| deal-timing | simulates delayed frames at all 3 paces and checks that the multiplayer clock stays independent |
-| throw-planner | compares 785 throws across 106 hands with the rules engine, including hands with 0 to 4 open sets |
+| deal-timing | checks all 3 paces, delayed frames, the separate multiplayer clock and automatic quality during a capped deal |
+| turn-updates | checks the rack updates for solo and guided draws and keeps Pung and Chow animations in order |
+| throw-planner | checks 797 throws across 109 hands with 0 to 4 open sets against the rules engine and verifies 70 winning draws |
 | challenge-puzzles | checks every possible completion of 10,000 generated Kai and Mei puzzles and verifies 1,000 mixed rounds of 5 puzzles |
 | tile-challenge | all 3 stages, mixes, inspecting tiles, retries, rewards and saved scores across 800×600 and 390×844, with no match events, ads or XP changes |
 | finish-deal | reloading restores the opening deal, then finishing the deal keeps all 14 tiles in order and consumes the tap without throwing a tile |
-| throw-preview | checks the planner, hidden counts, keyboard focus and table highlights at different sizes, preserves the saved hand, and checks a completed set on the results card |
+| throw-preview | checks hidden counts, winning groups, long presses, keyboard focus and highlights at 3 sizes, preserves the saved hand and checks the results card |
 | daily-rematch | the same starting tiles on each try, alternate first throws and saved best scores at 800×600 and 390×844 |
 | newplayer-hand | a new player's first real hand, played by taps |
 | audio-controls | verifies recorded playback and looping, independent sound and music toggles, saved volume and pausing for an ad |

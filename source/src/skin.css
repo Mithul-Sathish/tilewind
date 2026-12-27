@@ -869,12 +869,29 @@ body.acting #coach,body.acting #strip > #ghosts{visibility:hidden}
 .plan-choice{text-align:left}
 .plan-choice b{display:block;color:#134e42;font:600 24px/1.2 var(--display)}
 .plan-draws{display:flex;justify-content:center;gap:9px 7px;flex-wrap:wrap;min-height:64px}
-.plan-draws > span{display:flex;flex-direction:column;align-items:center;gap:3px}
+.plan-draws > *{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.plan-draws button{
+  padding:6px 6px 3px;border:0;min-width:46px;background:#e4edda;border-radius:8px;
+  box-shadow:inset 0 0 0 1px #749880,0 2px #40735e
+}
+.plan-draws button:hover{background:#cfdfc1}
+.plan-draws button[aria-pressed=true]{background:#ffdf99;box-shadow:inset 0 0 0 2px #bc7527,0 2px #835021}
+.plan-draws button .tile{--w:31px}
 .plan-draws b{border-radius:6px;padding:1px 6px;background:#1b5747;color:white;font:700 14px/1.2 var(--body)}
 .plan-draws .used .tile{opacity:.6}
 .plan-draws .used b{background:#973025}
 .plan-last{font:700 15px/1.2 var(--body);color:#684f36;border-top:1px solid #dfc69c;padding-top:10px;min-height:46px}
 .plan-last .tile{--w:26px}
+.plan-last[hidden]{display:none}
+.plan-groups{
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:end;gap:14px 12px;
+  padding:13px 8px 6px;border-radius:9px;background:#114439;color:#fffcdb
+}
+.plan-group > div{display:flex;gap:1px}
+.plan-group b{display:block;margin-top:3px;font:700 14px/1 var(--body)}
+.plan-group .tile{--w:min(34px,calc(522px / var(--total)))}
+.plan-group .plan-key{transform:translateY(-4px);z-index:1;border-radius:5px;box-shadow:0 0 0 3px #ffd55a}
+.plan-group:has(.plan-key) b{color:#ffd55a}
 .planner .plan-note{color:#60492f;font-size:15px}
 .planner .prime{align-self:center;min-width:min(250px,80%);min-height:44px}
 @media (max-width:700px){
@@ -887,8 +904,10 @@ body.acting #coach,body.acting #strip > #ghosts{visibility:hidden}
   .plan-outcome{padding:12px 8px}
   .plan-draws .tile{--w:min(9vw,34px)}
   .plan-last{font-size:14px;gap:6px}
+  .plan-group .tile{--w:min(8vw,34px)}
+  .plan-group b{font-size:13px}
 }
 @media (max-height:620px){
   .planner{gap:10px;padding-top:12px;padding-bottom:16px}
-  .plan-outcome{gap:9px;padding-block:12px 6px}
+  .plan-outcome{gap:8px;padding-block:12px 6px}
 }

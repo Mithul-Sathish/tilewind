@@ -8,7 +8,7 @@ const V = (() => {
 const T3 = window.THREE;
 const TW = 1, TL = 1.33, TH = 0.7, DEG = Math.PI / 180;
 let renderer = null, canvas = null, W = 1, H = 1, handH = 0, stripH = 0, rows = 1, ok = false, mode = 'none';
-let slowUntil = 0, tier = 1, qHold = 0, qF = [], qBusy = false, tableScale = 1, roomOn = true, fps30 = false, softGL = false, pxCap = 2, theme = null, weakGpu = false, shadowDirty = 2, driftOnly = false, lastDraw = 0;
+let slowUntil = 0, tier = 1, qHold = 0, qF = [], qAt60 = false, tableScale = 1, roomOn = true, fps30 = false, softGL = false, pxCap = 2, theme = null, weakGpu = false, shadowDirty = 2, driftOnly = false, lastDraw = 0;
 const par = { x: 0, z: 0, tx: 0, tz: 0 };
 let cos = { back: null, lamp: null, tint: 0xffffff, light: false }, settle = 0, settleV = 0, flick = 0;
 let running = false, lastT = 0, needFrame = false;
@@ -228,8 +228,13 @@ function syncBump(){
 }
 function composeAtlas(on){
   const c = window.TW_atlas; if (!c || !atlasBase) return;
-  const g = c.getContext('2d'); g.save(); g.filter = 'none'; g.drawImage(atlasBase, 0, 0);
-  if (on){
+  const g = c.getContext('2d'); g.save(); g.filter = 'none';
+  if (!on) g.drawImage(atlasBase, 0, 0);
+  else {
+    // Cells 0–30 are replaced below. Copy only the remaining tail of row
+    // four and the final two rows, which include the source labels.
+    g.drawImage(atlasBase, 7*CW, 3*CH, CW, CH, 7*CW, 3*CH, CW, CH);
+    g.drawImage(atlasBase, 0, 4*CH, AW, 2*CH, 0, 4*CH, AW, 2*CH);
     if (!ivoryPx){ const q = atlasBase.getContext('2d').getImageData(3, 3, 1, 1).data; ivoryPx = `rgb(${q[0]},${q[1]},${q[2]})`; }
     for (let t = 0; t < 31; t++){
       const x = (t % COLS) * CW, y = Math.floor(t / COLS) * CH, k = 1 - HB;
@@ -492,8 +497,15 @@ function buildTable(){
   border.castShadow = border.receiveShadow = true;
   rail.add(border);
   scene.add(rail);
-  // the table's apron, so the rail does not float
-  const apron = new T3.Mesh(new T3.BoxGeometry(29.8, 3.4, 29.8), M.walnut); apron.position.y = -1.72; rail.add(apron);
+  // The apron only shows around the edge. A solid box would shade a second
+  // tabletop of wood just behind the felt, even on devices with no early Z.
+  const sides = new T3.BoxGeometry(29.8, 3.4, 29.8);
+  sides.setIndex(Array.from(sides.index.array).filter(i => !sides.attributes.normal.getY(i)));
+  const lip = new T3.RingGeometry(13 * Math.SQRT2, 14.9 * Math.SQRT2, 4, 1, Math.PI / 4);
+  lip.rotateX(-Math.PI / 2).translate(0, 1.7, 0);
+  const uv = lip.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - .5) * Math.SQRT2 + .5, (uv.getY(i) - .5) * Math.SQRT2 + .5);
+  const apron = new T3.Mesh(merge([sides, lip]), M.walnut); apron.position.y = -1.72; rail.add(apron);
   // a second, small lamp that follows whoever is to play
   turnSpot = new T3.SpotLight(0xFFD9A0, 0, 0, .15, 1, 0); turnSpot.position.set(0, 26, 0); scene.add(turnSpot, turnSpot.target);
   // score plaques: lacquer on brass, one on the rail in front of each seat
@@ -1306,9 +1318,14 @@ function frame(now){
   for (const P of plaques){ if (P.shown != null && P.shown !== P.target){ const d = P.target - P.shown, st = Math.sign(d) * Math.max(1, Math.round(Math.abs(d) * Math.min(1, dt * 7))); P.shown = Math.abs(st) >= Math.abs(d) ? P.target : P.shown + st; P.key = ''; if (P.s != null && S) drawPlaque(P.s); busy = true; } }
   const sub = window.TW_fast ? 30 : 1, h = window.TW_fast ? .016 : dt / sub * slow; // tweens are timed, so one step a frame is exact
   // lamps ease toward whoever is to play
-  if (Math.abs(warm - warmT) > .004 || Math.abs(turnI - turnIT) > .004 || turnPos.distanceToSquared(turnPosT) > .0004){
-    const k = Math.min(1, dt * (tier ? 5 : 12)); warm += (warmT - warm) * k; turnI += (turnIT - turnI) * k; turnPos.lerp(turnPosT, k);
+  const lampStep = Math.min(1, dt * (tier ? 5 : 12));
+  if (Math.abs(warm - warmT) > .004){
+    warm += (warmT - warm) * lampStep;
     hspot.color.copy(lampCol).lerp(warmCol, warm * .55); hspot.intensity = KEY_H + warm * 1.3;
+    rackMoving = true;
+  }
+  if (Math.abs(turnI - turnIT) > .004 || turnPos.distanceToSquared(turnPosT) > .0004){
+    turnI += (turnIT - turnI) * lampStep; turnPos.lerp(turnPosT, lampStep);
     turnSpot.intensity = turnI * 1.5; turnSpot.target.position.copy(turnPos); turnSpot.position.set(turnPos.x * .8, 26, turnPos.z * .8);
     busy = true;
   }
@@ -1338,21 +1355,31 @@ function frame(now){
   updateCam(); cam.position.y += settle; cam.updateMatrixWorld();
   const c0 = prof.on ? performance.now() : 0;
   rawAvg = rawAvg * .8 + Math.min(raw, 250) * .2; // how long frames have been taking lately (the smaller table is only for when they are slow)
-  draw(busy || drift || (tier > 0 && rackMoving));
+  draw(busy || drift || (tier > 0 && rackMoving), rackMoving);
   busy ||= rackMoving;
   if (prof.on){ if (prof.sync){ const g = renderer.getContext(), px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } prof.frames.push({ l: prof.label, raw, cost: performance.now() - c0, js: c0 - now }); }
   window.TW_busy = busy;
+  checkFramePace(now, raw, busy, drift, slowDeal);
+  driftOnly = drift && !busy && !needFrame;
+  if (busy || needFrame || drift){ needFrame = false; requestAnimationFrame(frame); }
+  else running = false;
+  if (labelsDirty || busy) positionLabels();
+}
+function checkFramePace(now, raw, busy, drift, slowDeal){
   // hold the frame rate: give up shadow quality first, resolution last
   // judged on the middle frame of about half a second of motion, so one slow frame (a shader being built) does not count, and a slow machine is answered in a second, not ten
   // the title screen's slow drift is judged too, against 30 a second (it is drawn at 30): a phone that cannot manage that steps down before the first game
   const judged = busy || drift;
-  if (judged && qBusy !== busy){ qF = []; qBusy = busy; }
+  // Don't classify deliberately paced deal frames as missed 60 Hz
+  // refreshes or carry them into a measurement of the following turn.
+  const at60 = busy && !fps30 && !slowDeal;
+  if (judged && qAt60 !== at60){ qF = []; qAt60 = at60; }
   if (judged && !window.TW_fast && raw < 5000 && window.TW_auto !== false && now > qHold && !document.hidden){
     qF.push(raw);
     const sum = qF.reduce((a, b) => a + b, 0);
     if (qF.length >= 30 || (qF.length >= 8 && sum > 450) || (qF.length >= 3 && sum > 1500)){ // very slow frames (a second each) are answered after three, not left alone
       const mid = qF.slice().sort((a, b) => a - b)[qF.length >> 1]; qF = [];
-      if (mid > (fps30 || !busy ? 40 : 21)){
+      if (mid > (at60 ? 21 : 40)){
         // Below 15 fps, a cap alone cannot help. Give a struggling Low
         // device the smaller moving table in the current deal or claim.
         if (tier === 0 && mid > 66 && (roomOn || tableScale > .76)){
@@ -1362,10 +1389,6 @@ function frame(now){
       }
     }
   } else if (!judged) qF = [];
-  driftOnly = drift && !busy && !needFrame;
-  if (busy || needFrame || drift){ needFrame = false; requestAnimationFrame(frame); }
-  else running = false;
-  if (labelsDirty || busy) positionLabels();
 }
 function detectTier(){
   const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -1456,7 +1479,7 @@ function ledgeTop(){
   return Math.max(0, Math.min(H, Math.ceil(Math.max(a.y, b.y)) + 3));
 }
 const NOGL = /[?&]nogl=1/.test(location.search); // test only: run every motion but skip drawing, for many windows on one machine
-function draw(moving){
+function draw(moving, rackMoving){
   if (glUnavailable) return;
   if (NOGL){ scene.updateMatrixWorld(); hscene.updateMatrixWorld(); cam.updateMatrixWorld(); hcam.updateMatrixWorld(); return; }
   renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
@@ -1495,11 +1518,12 @@ function draw(moving){
       motionScale = slowDeal ? Math.min(.55, tableScale) : tableScale;
     }
   }
-  // Reuse a full-resolution GPU copy while the player hovers or drags.
+  // Reuse a full-resolution GPU copy through the last frame of a rack
+  // animation, including claims before the next discard is available.
   // Limit this to Low and at most 8 MiB, and never read pixels back to JS.
   const c = renderer.domElement;
   const stable = !tier && !moving && !dealPhase && mode === 'game' && handH > 0 &&
-    S?.ui?.mode === 'discard' && c.width * c.height <= 2097152 && renderer.capabilities.isWebGL2;
+    (tableValid || rackMoving || S?.ui?.mode === 'discard') && c.width * c.height <= 2097152 && renderer.capabilities.isWebGL2;
   if (!stable) tableValid = false;
   if (tableValid){
     lowMat.uniforms.t.value = tableCopy;
@@ -2565,7 +2589,7 @@ function pushTo(pi, amt = 1){
   pushX = 0; pushZ = 2.4;
   wake();
 }
-function nudge(id){ const h = hand.get(id); if (h && h.tgt){ h.fx = { kind: 'shake', t: 0, dur: reduced() ? .01 : .3 }; h.active = true; wake(); } } // a small no: side to side, once
+function nudge(id){ const h = hand.get(id); if (h && h.tgt){ h.fx = { kind: 'shake', t: 0, dur: reduced() ? .01 : .3 }; h.active = true; wake(false, true); } } // a small no: side to side, once
 function handXY(id){ const h = hand.get(id); if (!h || !h.g.visible) return null; const q = h.tgt || h.pos, y = q._b ? q._b.y : q.y; return screenXY(hcam, q.x, y + STAND, q.z); } // where the tile rests: a chosen tile's lift does not count as the rack moving
 function seatXY(pi, v = 7){ const [x, z] = seatXZ(pi, 0, v); return screenXY(cam, x, 0, z); }
 /* the match waits for a thrown tile to come to rest before anything else happens */

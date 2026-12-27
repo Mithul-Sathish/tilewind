@@ -21,6 +21,7 @@ step build-coolmath             env TW_CMG=1 python3 build.py
 step build-coolmath-test        env TW_CMG=1 TW_CMG_DEBUG=1 TW_OUT="$CMGDBG" python3 build.py
 step file-recovery              node tests/check/recovery.js
 step deal-timing                node tests/check/timing.js
+step turn-updates               node tests/check/turn.js
 step throw-planner              node tests/check/planner.js
 step challenge-puzzles          node tests/check/puzzles.js
 step autotest-normal            autotest "$NORMAL"

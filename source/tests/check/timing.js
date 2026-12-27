@@ -43,3 +43,32 @@ async function run(scale, stalls, mode = 'play'){
   }
   console.log('Deal timing passed for all 3 paces, late frames and the independent multiplayer clock.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Exercise the real adaptive quality check with virtual animation frames.
+// A deliberate 30 fps deal must not force the rest of the match to 30 fps.
+{
+  const start = source.indexOf('function checkFramePace(');
+  const run = new vm.Script(source.slice(start, source.indexOf('function detectTier()', start)) + '\ncheckFramePace');
+  let now = 5000, drops = 0, saves = 0;
+  const context = {
+    window:{ TW_auto:true }, document:{ hidden:false }, qF:[], qAt60:false, qHold:0,
+    tier:0, fps30:false, roomOn:true, tableScale:1,
+    setTableScale:v => context.tableScale = v, setRoom:v => context.roomOn = v,
+    perfSave:() => saves++, stepDown:() => drops++
+  };
+  const check = run.runInNewContext(context);
+  function frames(count, ms, deal){
+    for (let i = 0; i < count; i++) check(now += ms, ms, true, false, deal);
+  }
+  frames(50, 1000/30, true);
+  frames(30, 1000/60, false);
+  assert.equal(drops, 0, 'Keep the correct budget during and after a capped deal');
+  frames(30, 1000/30, false);
+  assert.equal(drops, 1, 'A slow uncapped turn should still adjust quality');
+  now += 1000;
+  frames(8, 80, true);
+  assert.equal(saves, 1);
+  assert.equal(context.tableScale, .75);
+  assert.equal(context.fps30, true);
+  console.log('Frame pacing passed for capped deals, full-speed turns and slow hardware.');
+}
