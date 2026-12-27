@@ -1,13 +1,31 @@
-// Each round can be recreated independently, without advancing the game's shuffle.
-function challengeRound(index, seed){
-  if (!Number.isInteger(index) || index < 0 || index > 4) throw new RangeError('Expected round 0 to 4');
-  let state = hashStr(`challenge/${seed}/${index}`) || 1;
-  const pick = n => {
+// Practice does not advance the game's shuffle.
+function challengePicker(key){
+  let state = hashStr(key) || 1;
+  return n => {
     state ^= state << 13;
     state ^= state >>> 17;
     state ^= state << 5;
     return (state >>> 0) % n;
   };
+}
+
+// Each entry is [player, puzzle]. Shuffle two shorter puzzles and two
+// longer ones separately, then finish with a full hand from Mei.
+function challengeMix(seed){
+  const pick = challengePicker(`mix/${seed}`);
+  const bao = pick(5), kai = 3 + pick(2);
+  // Avoid matching a pair of Chows with the same gap or repeating an
+  // eight-tile hand when moving from Kai to Mei.
+  const short = [[0, bao], [1, bao === 1 ? 1 + pick(2) : pick(3)]];
+  const long = [[1, kai], [2, kai === 4 ? 1 + pick(2) : pick(3)]];
+  if (pick(2)) short.reverse();
+  if (pick(2)) long.reverse();
+  return [...short, ...long, [2, 3 + pick(2)]];
+}
+
+function challengeRound(index, seed){
+  if (!Number.isInteger(index) || index < 0 || index > 4) throw new RangeError('Expected round 0 to 4');
+  const pick = challengePicker(`challenge/${seed}/${index}`);
   function round(prompt, given, answer, other, third, why){
     const options = pick(2) ? [other, third] : [third, other];
     options.splice(pick(3), 0, answer);
@@ -57,9 +75,12 @@ function challengeRound(index, seed){
 function openChallenge(){
   arm();
   ensureTiles();
-  const root = setOverlay('<div class="overlay"><section class="challenge paper" role="dialog" aria-modal="true" aria-label="Tile Challenge"></section></div>');
+  const root = practiceOverlay('<div class="overlay"><section class="challenge paper" role="dialog" aria-modal="true" aria-label="Tile Challenge"></section></div>');
   const panel = root.firstElementChild;
-  let seed = Date.now(), stage = 0, round, n, firstTry, fresh;
+  let seed = Date.now(), stage = 0, run, round, n, firstTry, fresh;
+  const solved = [];
+  let mixBest = profile.challengeMixBest;
+  if (!Number.isInteger(mixBest) || mixBest < 0 || mixBest > 5) mixBest = null;
   const best = PRACTICE_BACKS.map(({stage}) => stageBest(stage));
   const stages = [
     ['Matching tiles', 'Find pairs and sets.'],
@@ -73,8 +94,8 @@ function openChallenge(){
   const focus = node => node.focus({ preventScroll: true });
   const tips = [
     'A pair is 2 identical tiles. Match the number and the picture.',
-    'A Chow is 3 numbers in a row. All 3 tiles must come from the same group, called a suit.',
-    'Count up or down to find the missing number. Check the suit too.',
+    'A Chow is 3 numbers in a row from the same suit, such as Dots.',
+    'A Chow needs 3 numbers in a row from the same suit. Count up or down.',
     'A Pung is 3 identical tiles. Look closely at the symbols.',
     'Find the pair or the 3 numbers in a row. Then finish the other group.'
   ];
@@ -83,20 +104,29 @@ function openChallenge(){
   function showMap(){
     panel.className = 'challenge paper ch-map';
     panel.innerHTML = `<header><h2>Tile Challenge</h2>${closeButton}</header>
-      <p class="ch-lead">Choose a player. Solve 5 puzzles to earn a stamp and new tile backs.</p>
+      <p class="ch-lead">Solve 5 puzzles with 1 player to earn a stamp and new tile backs.</p>
       <div class="ch-stages">${stages.map(([title, detail], i) => `
         <button class="ch-stage ${best[i] != null ? 'earned' : ''}" data-stage="${i}">
           ${portrait(i)}<span class="ch-info"><small>${i+1} · ${charOf(i+1).name}</small>
           <b>${title}</b><span>${detail}</span></span>
           <span class="ch-badge">${best[i] == null ? 'Start' : 'Best ' + best[i] + '/5'}</span>
         </button>`).join('')}</div>
-      <p class="ch-count">You earned ${best.filter(v => v != null).length} of 3 stamps.</p>`;
+      <p class="ch-count">You earned ${best.filter(v => v != null).length} of 3 stamps.</p>
+      <button class="ch-mix">
+        <span class="ch-trio">${stages.map((_, i) => portrait(i)).join('')}</span>
+        Play a mix<small>${mixBest == null ? '5 puzzles' : 'Best ' + mixBest + '/5'}</small>
+      </button>`;
     panel.scrollTop = 0;
-    focus(panel.querySelectorAll('.ch-stage')[stage]);
+    focus(stage == null ? panel.querySelector('.ch-mix') : panel.querySelectorAll('.ch-stage')[stage]);
   }
-  const heading = () => `<header><h2><span class="ch-portrait">${charOf(stage+1).svg(n === 5 ? 'won' : 'think')}</span>${charOf(stage+1).short}’s puzzles</h2>
-    <button class="ch-map-btn">Stages</button>${closeButton}</header>
+  function heading(){
+    const owner = run[n]?.[0] ?? stage;
+    const player = owner == null ? null : charOf(owner+1);
+    const title = player ? `<span class="ch-portrait">${player.svg(n === 5 ? 'won' : 'think')}</span>${player.short}’s puzzles` : 'Mixed puzzles';
+    return `<header><h2>${title}</h2>
+    ${player ? '<button class="ch-map-btn">Stages</button>' : ''}${closeButton}</header>
     <div class="ch-progress" aria-hidden="true">${Array.from({length:5}, (_,i) => `<i class="${i < n ? 'done' : i === n ? 'current' : ''}"></i>`).join('')}</div>`;
+  }
   function updateReward(){
     const reward = PRACTICE_BACKS[stage], active = profile.cos.back === reward.id;
     const button = panel.querySelector('.ch-equip');
@@ -104,6 +134,19 @@ function openChallenge(){
     button.innerHTML = `<i style="background:#${reward.col.toString(16)}"></i>${active ? reward.name + ' tile backs are on.' : 'Use ' + reward.name + ' tile backs'}`;
   }
   function finish(){
+    if (stage == null){
+      panel.className = 'challenge paper ch-summary';
+      panel.innerHTML = heading() + `<div class="ch-given ch-answers">${solved.map(({tile, tries}) =>
+        `<span>${tileHTML(tile)}<small>${tries === 1 ? 'First try' : tries + ' tries'}</small></span>`).join('')}</div>
+        <h3>${firstTry === 5 ? 'You got all 5 on your first try!' : 'You solved the mix!'}</h3>
+        <p class="ch-note">${firstTry === 5 ? 'You finished a full hand with Mei.' : `You got ${firstTry} of 5 right on your first try.`} Your best is ${mixBest} of 5.</p>
+        <div class="ch-actions"><button class="tbtn ch-map-btn">See stages</button>
+        <button class="tbtn prime ch-replay">Play a new mix</button></div>`;
+      panel.scrollTop = 0;
+      snd('challenge-all');
+      focus(panel.querySelector('.ch-replay'));
+      return;
+    }
     const all = fresh && best.every(v => v != null);
     const name = charOf(stage+1).short;
     panel.className = 'challenge paper ch-summary';
@@ -122,22 +165,25 @@ function openChallenge(){
   function draw(){
     if (n === 5) return finish();
     panel.className = 'challenge paper';
-    round = stage === 0 ? challengeRound(n, seed) : advancedRound(stage, n, seed);
+    const [owner, index] = run[n];
+    round = owner === 0 ? challengeRound(index, seed) : advancedRound(owner, index, seed);
     const tiles = round.given.map(t => tileHTML(t));
-    const slot = stage ? tiles.length : round.given.findIndex(t => t > round.answer);
+    const slot = owner ? tiles.length : round.given.findIndex(t => t > round.answer);
     tiles.splice(slot < 0 ? tiles.length : slot, 0, '<span class="ch-gap" aria-label="Missing tile">?</span>');
-    panel.innerHTML = heading() + `<div class="ch-step">Round ${n + 1} of 5</div>
+    panel.innerHTML = heading() + `<div class="ch-step">${stage == null ? 'Mix · ' : ''}Round ${n + 1} of 5</div>
       <h3 id="chPrompt">${round.prompt}</h3>
       <div class="ch-given ${tiles.length > 5 ? 'ch-long' : ''}" style="--slots:${tiles.length}">${tiles.join('')}</div>
       <div class="ch-options" role="group" aria-labelledby="chPrompt">${round.options.map(t =>
         `<button class="ch-option" value="${t}" aria-label="${tName(t)}">${tileHTML(t)}</button>`).join('')}</div>
-      <p class="ch-note" role="status">${round.tip || tips[n]}</p>
+      <p class="ch-note" role="status">${round.tip || tips[index]}</p>
       <button class="tbtn prime ch-next" hidden>${n === 4 ? 'See results' : 'Next puzzle'}</button>`;
     panel.scrollTop = 0;
     focus(panel.querySelector('.ch-option'));
   }
   function start(i){
     stage = i; seed++; n = 0; firstTry = 0;
+    solved.length = 0;
+    run = stage == null ? challengeMix(seed) : Array.from({length:5}, (_, index) => [stage, index]);
     if (V.tilesDone) return draw();
     panel.className = 'challenge paper';
     panel.innerHTML = heading() + '<p class="ch-note" role="status">The tiles are loading.</p>';
@@ -150,6 +196,7 @@ function openChallenge(){
     ready();
   }
   function choose(button){
+    const [owner, index] = run[n];
     const note = panel.querySelector('.ch-note'), t = +button.value;
     if (t !== round.answer){
       button.disabled = true;
@@ -158,18 +205,24 @@ function openChallenge(){
         'Keep the same suit and count 3 numbers in a row.', 'Look for a third copy of the same tile.',
         'Look for a pair and 3 numbers in a row in the same suit.'];
       note.textContent = round.retry || (t < 27 && round.answer < 27 && suitOf(t) !== suitOf(round.answer)
-        ? `That tile belongs to a different suit. Look for ${SUIT_NAME[suitOf(round.answer)]}.` : hints[n]);
+        ? `That tile belongs to a different suit. Look for ${SUIT_NAME[suitOf(round.answer)]}.` : hints[index]);
       snd('nope'); focus(panel.querySelector('.ch-option:enabled'));
       return;
     }
-    if (!panel.querySelector('.wrong')) firstTry++;
+    const tries = 1 + panel.querySelectorAll('.wrong').length;
+    if (tries === 1) firstTry++;
+    if (stage == null) solved.push({ tile:t, tries });
     n++;
     // Earn the stamp on the last correct answer, even if the player closes
     // the panel before choosing See results.
     if (n === 5){
-      fresh = best[stage] == null;
-      best[stage] = Math.max(best[stage] ?? 0, firstTry);
-      profile.challengeBest = best;
+      if (stage == null){
+        profile.challengeMixBest = mixBest = Math.max(mixBest ?? 0, firstTry);
+      } else {
+        fresh = best[stage] == null;
+        best[stage] = Math.max(best[stage] ?? 0, firstTry);
+        profile.challengeBest = best;
+      }
       save();
     }
     button.classList.add('right');
@@ -180,7 +233,7 @@ function openChallenge(){
       // If several sets contain this tile, mark it in the set the hint explains.
       panel.querySelectorAll('.ch-given .tile')[round.placed].classList.add('ch-placed');
     } else panel.querySelector('.ch-gap').outerHTML = tileHTML(t, 'ch-placed');
-    panel.querySelector('header .ch-portrait').innerHTML = charOf(stage+1).svg('won');
+    panel.querySelector('header .ch-portrait').innerHTML = charOf(owner+1).svg('won');
     panel.querySelector('.current').className = 'done';
     note.textContent = round.why;
     const next = panel.querySelector('.ch-next');
@@ -190,6 +243,7 @@ function openChallenge(){
     const b = e.target.closest('button');
     if (!b || b.disabled || !panel.contains(b)) return;
     if (b.matches('.ch-close')) close();
+    else if (b.matches('.ch-mix')) start(null);
     else if (b.matches('.ch-stage')) start(+b.dataset.stage);
     else if (b.matches('.ch-map-btn')) showMap();
     else if (b.matches('.ch-replay')) start(stage);

@@ -1,10 +1,14 @@
 # Tilewind
 
-A four-player Hong Kong Mahjong game for the browser. Play it at https://mithul-sathish.github.io/tilewind/
+A four-player Hong Kong Mahjong game for the browser. [Play Tilewind](https://mithul-sathish.github.io/tilewind/) or open the [Coolmath build](https://mithul-sathish.github.io/tilewind/coolmath.html).
 
 Choose **Tile Challenge** on the title screen for 3 stages of 5 puzzles each. Match tiles with Bao, build sets with Kai, or finish a 14-tile hand with Mei. You can start anywhere and retry as often as you like. Each stage saves your best first-try score on this device.
 
-Solve all 5 puzzles in a stage to earn its stamp and a tile back. Choose Bamboo, Sunset or Orchid on the results screen or later in **Collection → Tables**. Practice leaves your match and XP alone. If you reload during a regular deal, **Continue** restores the same tiles.
+Choose **Play a mix** to get 5 puzzles from all 3 players. Each mix ends with a full hand. The results show how many tries each tile took, and your best mix score is saved separately.
+
+Solve all 5 puzzles in a stage to earn its stamp and a tile back. Choose Bamboo, Sunset or Orchid on the results screen or later in **Collection → Tables**. Practice leaves your match and XP alone. If you reload during a regular deal, **Continue** restores the same tiles. When you open a downloaded copy, Tilewind also keeps a one-use backup in the same tab in case a reload loses a save.
+
+On your turn, open **Try a throw** to compare tiles before throwing one away. Tap any tile to see how close you would be to winning and which draws would help. Hidden copies include tiles in other players’ hands. The planner only uses what you can see. Choose **Back to my hand** to return with your tiles and your selection unchanged. The planner is available in solo matches when the only decision is which tile to throw.
 
 `index.html` is the whole game in one file. `coolmath.html` is the same game built for Coolmath Games (see below).
 `source/` holds the parts both are built from.
@@ -41,14 +45,17 @@ The fonts live in `source/build/fonts*.css`, already cut down to the characters 
 | build-normal, build-coolmath | both versions build |
 | autotest-normal, autotest-coolmath | 3 whole matches played by the computer, with no errors |
 | lesson-1366x768, lesson-800x600-coolmath | the 10-step lesson and the guided hand, played by taps, on a laptop and in Coolmath's 800x600 frame |
-| challenge-puzzles | checks every possible completion of 10,000 generated Kai and Mei puzzles |
-| tile-challenge | all 3 stages, retries, rewards and saved scores across 800×600 and 390×844, with no match events, ads or XP changes |
+| file-recovery | missing saves on local file reloads, newer progress, completed games and disabled storage |
+| deal-timing | simulates delayed frames at all 3 paces and checks that the multiplayer clock stays independent |
+| throw-planner | compares 785 throws across 106 hands with the rules engine, including hands with 0 to 4 open sets |
+| challenge-puzzles | checks every possible completion of 10,000 generated Kai and Mei puzzles and verifies 1,000 mixed rounds of 5 puzzles |
+| tile-challenge | all 3 stages, mixes, inspecting tiles, retries, rewards and saved scores across 800×600 and 390×844, with no match events, ads or XP changes |
 | finish-deal | reloading restores the opening deal, then finishing the deal keeps all 14 tiles in order and consumes the tap without throwing a tile |
-| throw-preview | previewing different throws updates winning tiles and hidden counts without changing the hand, then checks a completed set on the results card |
+| throw-preview | checks the planner, hidden counts, keyboard focus and table highlights at different sizes, preserves the saved hand, and checks a completed set on the results card |
 | daily-rematch | the same starting tiles on each try, alternate first throws and saved best scores at 800×600 and 390×844 |
 | newplayer-hand | a new player's first real hand, played by taps |
 | audio-controls | verifies recorded playback and looping, independent sound and music toggles, saved volume and pausing for an ad |
-| coolmath-check | the Coolmath version has no test hooks, no addresses or links, no Friends or Online, and sends Coolmath's start events |
+| coolmath-check | checks the production file for test hooks, addresses and networking, then opens Records, starts a match and selects a tile with the keyboard |
 | chromebook-sample | time to the title, long browser tasks after loading, and frame times on a school-Chromebook profile (ChromeOS, Intel UHD 600, CPU 4x slower). The numbers are for reading: a machine with no graphics chip draws far slower than a real Chromebook |
 
 Logs and screenshots go to `/tmp/tw-check` (set `CHECK_OUT` to change it). The exit code is the number of failed steps.
@@ -61,8 +68,7 @@ For a separate Low graphics check, run `node source/tests/perf/rack.js index.htm
 Coolmath Games does not allow typed names, links to other sites or outside servers, and it asks for its own hooks.
 The Coolmath version is the same game with these changes:
 
-- **No playing with friends and no online play.** The Friends and Online buttons are gone, and so is the PeerJS
-  library. Links that invite someone to a table, and rejoining an online table, are removed.
+- **No playing with friends and no online play.** The build omits the multiplayer modules and PeerJS, even if the normal build has an online server configured.
 - **No sharing.** The Share card button on the daily hand is hidden.
 - **No addresses.** There is no URL anywhere a player can see, and the game ignores every address option
   (`?room=`, `?online=` and the test switches).

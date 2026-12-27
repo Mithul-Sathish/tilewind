@@ -3,6 +3,32 @@
    Everything saves itself. Nothing here touches the rules.
    ========================================================= */
 const KEY = 'tilewind.v1', RKEY = 'tilewind.resume';
+// Some browsers can lose the latest file: localStorage writes on reload.
+// Carry the last snapshot across just that navigation, never across other
+// copies of the game. Shared web saves and normal turns need no extra writes.
+if (typeof location !== 'undefined' && location.protocol === 'file:'){
+  const key = 'tilewind.reload';
+  try {
+    const raw = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (raw && performance.getEntriesByType('navigation')[0]?.type === 'reload'){
+      const saved = JSON.parse(raw);
+      if (saved.path === location.pathname){
+        for (const k of [KEY, RKEY]){
+          if (localStorage.getItem(k) == null && typeof saved[k] === 'string') localStorage.setItem(k, saved[k]);
+        }
+      }
+    }
+  } catch(e){} // Storage can be disabled on school devices.
+  window.addEventListener('pagehide', e => {
+    if (e.persisted) return;
+    try {
+      sessionStorage.setItem(key, JSON.stringify({
+        path:location.pathname, [KEY]:localStorage.getItem(KEY), [RKEY]:localStorage.getItem(RKEY)
+      }));
+    } catch(e){}
+  });
+}
 function load(k = KEY){ try { return JSON.parse(localStorage.getItem(k)) || null; } catch(e){ return null; } }
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch(e){} }
 const defaults = {

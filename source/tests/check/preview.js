@@ -30,7 +30,7 @@ const { chromium } = require('playwright');
       };
       me.hand = [5,7,9,10,11,18,19,20,27,27,31,31,31,4].map(take);
       me.drawnId = me.hand.at(-1).id;
-      other.discards = [3,6,6].map(take);
+      other.discards = [3,6,6,9,27].map(take);
       for (const p of s.players.slice(1)) p.hand = pool.filter(x => x.t < 34 && (x.t < 3 || x.t > 7)).slice(0, 13).map(x => take(x.t));
       s.wall = pool;
       s.order = null;
@@ -68,8 +68,72 @@ const { chromium } = require('playwright');
       await page.waitForTimeout(650);
       if (process.argv[3]) await page.screenshot({path: process.argv[3] + "/preview-" + width + ".png", animations:"disabled"});
     }
+    // The planner works on copies. Even a double click on a tile cannot throw one.
+    const match = () => page.evaluate(() => {
+      const s = TW_state();
+      return [s.players[0].hand, s.players[0].discards, s.wall, s.selected, s.waits, s.rs,
+        TW_api.handOrder(), localStorage.getItem('tilewind.resume')];
+    });
+    const before = await match();
+    await page.click('#bPlan');
+    const planner = page.locator('.planner');
+    const helpful = () => planner.locator('.plan-draws > span').evaluateAll(tiles =>
+      tiles.map(el => [+el.querySelector('.tile').dataset.t, +el.querySelector('b').textContent]));
+    assert.deepEqual(await helpful(), [[3,3], [6,2]]);
+    assert.match(await planner.locator('.plan-outcome p').textContent(), /5 hidden tiles could finish/);
+    assert.ok(await page.locator('#screen-game').evaluate(el => el.inert));
+    const tryType = t => planner.locator('[data-try]:has(.tile.f' + t + ')').first();
+    await tryType(5).dblclick();
+    assert.match(await planner.locator('.plan-choice').textContent(), /2 tiles from winning/);
+    assert.match(await planner.locator('.plan-last').textContent(), /1 tile from winning/);
+    assert.match(await planner.locator('.plan-last').textContent(), /5 hidden tiles/);
+    await tryType(4).click();
+    assert.match(await planner.locator('.plan-outcome p').textContent(), /2 hidden tiles could finish/);
+    assert.deepEqual(await helpful(), [[6,2]]);
+    for (const [width,height] of [[800,600],[390,844],[1366,768]]){
+      await page.setViewportSize({width,height});
+      if (process.argv[3]) await page.screenshot({path: process.argv[3] + "/plan-" + width + ".png", animations:"disabled"});
+      assert.ok(await planner.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      assert.equal(await planner.locator('button[data-try]').count(), 14);
+    }
+    await planner.locator('h2').click();
+    await page.keyboard.press('Escape');
+    await planner.waitFor({ state:'detached' });
+    assert.equal(await page.locator('.menu').count(), 0);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'bPlan');
+    assert.ok(await page.locator('#screen-game').evaluate(el => !el.inert));
+    assert.deepEqual(await match(), before);
     await select(5, /2 tiles from winning/i, []);          // 5,8 cannot form a run
     await select(4, /After this throw/i, [[6,2]]);         // 6,8 need 7
+    // Match a visible throw, switch to a different match, choose the second
+    // copy, then leave the matching tiles. Every old rim must clear.
+    const changes = await page.evaluate(() => {
+      const s = TW_state(), hand = s.players[0].hand, view = TW_api.V;
+      const buttons = [...document.querySelectorAll('#hand .tile')];
+      const sync = view.sync;
+      let redraws = 0;
+      view.sync = () => { redraws++; sync(); };
+      try {
+        return [[9,0], [27,0], [27,1], [31,0], [31,1], [4,0]].map(([t, copy]) => {
+          const id = hand.filter(x => x.t === t)[copy].id;
+          const button = buttons.find(b => +b.dataset.id === id);
+          button.focus();
+          redraws = 0;
+          button.click();
+          const selected = buttons.filter(b => b.getAttribute('aria-selected') === 'true');
+          const lifted = hand.filter(x => TW_V.hand.get(x.id)?.rim.visible);
+          return {
+            redraws, focus: document.activeElement === button,
+            selected: selected.length === 1 && selected[0] === button && s.selected === id,
+            lifted: lifted.length === 1 && lifted[0].id === id,
+            marked: TW_V.tiles.filter(o => o.g.visible && o.rim.visible).map(o => o.t)
+          };
+        });
+      } finally { view.sync = sync; }
+    });
+    assert.deepEqual(changes.map(c => c.marked), [[9], [27], [27], [], [], []]);
+    assert.deepEqual(changes.map(c => c.redraws), [1, 1, 0, 1, 0, 0]);
+    assert.ok(changes.every(c => c.focus && c.selected && c.lifted), JSON.stringify(changes));
     // Simulate a claimed Pung and an exhausted wall. The other hands exclude
     // the 6 and nearby numbers, so nobody can claim the last discard.
     await page.evaluate(() => {

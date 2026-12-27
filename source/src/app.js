@@ -8,6 +8,8 @@ const $ = s => document.querySelector(s);
 const reducedUI = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function leave(el, ms = 180){
   if (!el || el.classList.contains('leaving')) return;
+  if (el.lockedScreen) el.lockedScreen.inert = false;
+  el.inert = true;
   el.classList.add('leaving'); el.style.pointerEvents = 'none'; el.setAttribute('aria-hidden', 'true');
   el.removeAttribute('id'); el.querySelectorAll('[id]').forEach(e => e.removeAttribute('id')); // so the page that replaces it owns its ids
   setTimeout(() => el.remove(), ms);
@@ -15,6 +17,15 @@ function leave(el, ms = 180){
 const overlayOpen = () => [...$('#overlayRoot').children].some(c => !c.classList.contains('leaving'));
 const overlayEl = sel => $('#overlayRoot').querySelector(`:scope > :not(.leaving) ${sel}, :scope > ${sel}:not(.leaving)`);
 function setOverlay(html){ const r = $('#overlayRoot'); [...r.children].forEach(c => leave(c)); r.insertAdjacentHTML('beforeend', html); return r.lastElementChild; }
+// While experimenting with tiles, keep both keyboard and pointer actions
+// inside the dialog. Clicking its text should leave Escape working too.
+function practiceOverlay(html){
+  const root = setOverlay(html);
+  root.tabIndex = -1;
+  root.lockedScreen = $('#screen-' + screenNow);
+  if (root.lockedScreen) root.lockedScreen.inert = true;
+  return root;
+}
 function closeOverlay(){ [...$('#overlayRoot').children].forEach(c => leave(c)); }
 /* swap the contents of a line: the old words fade out where they are while the new ones fade in over them */
 function swapFade(el, html){
@@ -40,14 +51,14 @@ function injectTileCSS(){
 }
 const GLYPH = { win:'和', pung:'碰', chow:'上', kong:'槓' };
 let tenseNow = -1;
-function render(){
+function render({ rackOnly = false } = {}){
   if (!S || autotest) return;
   const me = S.players[0], ui = S.ui || {};
   const canDiscard = ui.mode === 'discard';
   // the hand, mirrored as real buttons for keyboards and screen readers
   const hand = $('#hand');
   const ord = handOrder(), byId = new Map(me.hand.map(x => [x.id, x]));
-  const one = (x, extra) => `<button class="tile ${extra}" data-id="${x.id}" role="option" tabindex="${canDiscard || ui.mode === 'chowpick' ? 0 : -1}" aria-label="${tName(x.t)}" aria-selected="${S.selected === x.id}"></button>`;
+  const one = (x, extra) => `<button class="tile ${extra}" data-id="${x.id}" role="option" tabindex="${canDiscard || ui.mode === 'chowpick' ? 0 : -1}" aria-label="${tName(x.t)}" aria-selected="false"></button>`;
   const handMarkup = S.turn === -1 ? '' : ord.ids.map((id, i) => one(byId.get(id), i >= ord.ids.length - ord.loose ? 'drawn' : '')).join('');
   // Most draws and throws belong to the other seats. Keep the keyboard
   // buttons and their focus intact while our rack is unchanged.
@@ -55,7 +66,14 @@ function render(){
     const focusedId = document.activeElement?.closest('#hand .tile')?.dataset.id;
     hand._markup = handMarkup;
     hand.innerHTML = handMarkup;
+    hand._selected = null;
     if (focusedId) hand.querySelector(`[data-id="${focusedId}"]`)?.focus();
+  }
+  // The same buttons stay focused when a player compares two possible throws.
+  if (hand._selected !== S.selected){
+    if (hand._selected != null) hand.querySelector(`[data-id="${hand._selected}"]`)?.setAttribute('aria-selected', 'false');
+    if (S.selected != null) hand.querySelector(`[data-id="${S.selected}"]`)?.setAttribute('aria-selected', 'true');
+    hand._selected = S.selected;
   }
   // the action bar: the tile on offer, then one button per choice. Each button shows the set it makes and,
   // in small type, what it does for you; nothing else is printed above it, so nothing stacks up
@@ -73,7 +91,7 @@ function render(){
       `<button class="call k-${a.kind} ${showRec && a.rec ? 'rec' : ''}" data-act="${i}" style="--i:${i}"><span class="lb">${a.label}${a.tiles ? `<span class="pv">${a.tiles.map(t => tileHTML(t)).join('')}</span>` : ''}</span>${(a.sub || []).map(x => `<small>${x}</small>`).join('')}${kb(a)}${showRec && a.rec ? '<i class="tipb">Tip</i>' : ''}</button>`).join('')}</div></div>`);
   }
   document.body.classList.toggle('acting', acts.length > 0);
-  placeActions();
+  if (acts.length) placeActions();
   document.body.classList.toggle('moment', !!ui.moment);
   document.body.classList.toggle('picking', ui.mode === 'chowpick');
   // one quiet line, and the tiles you are waiting for
@@ -97,12 +115,13 @@ function render(){
     }
   }
   swapFade($('#ghosts'), g);
+  $('#bPlan').hidden = !canPlanThrow();
   $('#bSort').hidden = !manualRack();
   $('#bReact').hidden = S.mode !== 'net';
   placeTags(); handPill(); renderOpps();
   const tense = S.turn !== -1 && (S.wasReady || S.wall.length < 16) ? 1 : 0;
   if (tense !== tenseNow){ tenseNow = tense; setTension(tense); }
-  V.sync();
+  if (rackOnly) V.fx(); else V.sync();
   placeCallout();
   if (S.mode === 'net'){ NET.push(); drawTimer(); }
 }
@@ -224,7 +243,7 @@ function explainHit(hit){
 
 document.addEventListener('click', e => {
   if (!S) return;
-  if (e.target.closest('#overlayRoot, #toasts')) return; // the menus and books work even while a tip is waiting
+  if (e.target.closest('#overlayRoot, #toasts') || overlayOpen()) return; // the menus and books work even while a tip is waiting
   if (e.target.closest('[data-more]') || (S.ui && S.ui.mode === 'read' && !e.target.closest('button, canvas'))){ if (S.ui && S.ui.mode === 'read') S.ui.resolve(); return; }
   const actBtn = e.target.closest('[data-act]');
   if (actBtn && S.ui && S.ui.actions){ const a = S.ui.actions[+actBtn.dataset.act]; if (!a) return; S.showRec = false; if (!a.value) snd('pick'); S.ui.resolve(a.value); return; }
@@ -241,13 +260,19 @@ document.addEventListener('click', e => {
     const q = V.handXY(id), was = S.selXY, moved = S.selected === id && q && was && Math.hypot(q.x - was.x, q.y - was.y) > 14;
     if ((S.selected === id && !moved) || settings.oneTap){ if (!tryDiscard(id)) render(); }
     else {
+      const previous = deadType();
       S.selected = id; S.selXY = q ? { x: q.x, y: q.y } : null; snd('pick');
       const x = S.players[0].hand.find(h => h.id === id);
       const n = x ? onTable(x.t) : 0, tbl = n ? ` ${n} more ${n === 1 ? 'is' : 'are'} already showing on the table, so fewer are left to draw.` : '';
+      // A change of selection only affects the table if a matching rim
+      // appears or disappears. Preserve it when switching between copies.
+      const rackOnly = previous === deadType() || (!n && (previous == null || !onTable(previous)));
+      const opt = { alive: () => S.selected === id, rackOnly };
       const preview = previewThrow(x);
-      if (preview){
-        say(throwAdvice(preview), 0, { alive: () => S.selected === id });
-      } else if (x && settings.coach && S.mode !== 'tut' && S.mode !== 'lesson') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 0, { alive: () => S.selected === id }); else if (x && n) say(`${tName(x.t)}.${tbl}`, 0, { alive: () => S.selected === id }); else render();
+      if (preview) say(throwAdvice(preview), 0, opt);
+      else if (x && settings.coach && S.mode !== 'tut' && S.mode !== 'lesson') say(explainTile(x.t) + tbl + ' Tap it again to throw it away.', 0, opt);
+      else if (x && n) say(`${tName(x.t)}.${tbl}`, 0, opt);
+      else render({ rackOnly });
     }
   }
 });
@@ -282,6 +307,7 @@ document.addEventListener('keydown', e => {
 $('#hand').addEventListener('focusin', e => { const t = e.target.closest('.tile'); V.setFocus(t ? +t.dataset.id : null); });
 $('#hand').addEventListener('focusout', () => V.setFocus(null));
 $('#bHint').onclick = hint;
+$('#bPlan').onclick = openPlanner;
 /* tap the helper chip to hear what it means */
 $('#ghosts').addEventListener('click', () => {
   if (!S || S.turn === -1) return;
@@ -328,7 +354,7 @@ function onHold(hit, x, y){
     const kind = t < 27 ? `${SUIT_NAME[suitOf(t)]} suit, number ${numOf(t)}.` : t < 31 ? 'A Wind. It only matches other copies of itself.' : t < 34 ? 'A Dragon. It only matches other copies of itself.' : 'A bonus tile. It is set aside, and you draw another tile.';
     const unseen = S && S.mode !== 'lesson' && S.turn !== -1 && t < 34 ? unseenFor(0)[t] : null;
     html = `<div class="ih">${tileHTML(t)}<b>${tName(t)}</b></div><span>${kind}</span>${unseen != null ? `<span>${unseen} of the 4 copies are still hidden.</span>` : t < 34 ? '<span>There are 4 copies of this tile.</span>' : ''}`;
-    if (S && t < 34){ S.holdT = t; V.sync(); }
+    if (S && t < 34 && !overlayOpen()){ S.holdT = t; V.sync(); }
   }
   el.innerHTML = html; fadeShow(el);
   const w = Math.min(260, innerWidth - 24); el.style.width = w + 'px';
@@ -340,7 +366,33 @@ function onHold(hit, x, y){
 function hideInfo(){ const el = $('#info'); if (el) fadeHide(el, 140); if (S && S.holdT != null){ S.holdT = null; V.sync(); } }
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#info')) { const el = $('#info'); if (el && !el.hidden) setTimeout(hideInfo, 0); } }, true);
 // the paper pages, the strip and the slip: hold a pictured tile too
-{ let ht = 0; document.addEventListener('pointerdown', e => { const t = e.target.closest('.tile[data-t]'); if (!t || e.target.closest('#hand')) return; const x = e.clientX, y = e.clientY; clearTimeout(ht); ht = setTimeout(() => onHold({ t: +t.dataset.t, page: true }, x, y), 460); const stop = () => { clearTimeout(ht); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop); }; addEventListener('pointerup', stop); addEventListener('pointercancel', stop); }); }
+{
+  let timer, inspected;
+  document.addEventListener('pointerdown', e => {
+    clearTimeout(timer);
+    inspected = null;
+    const option = e.target.closest('.ch-option');
+    const t = option ? option.querySelector('.tile[data-t]') : e.target.closest('.tile[data-t]');
+    if (!t || e.target.closest('#hand')) return;
+    const x = e.clientX, y = e.clientY;
+    timer = setTimeout(() => {
+      if (!t.isConnected || t.closest('.leaving')) return;
+      inspected = option;
+      onHold({ t: +t.dataset.t, page: true }, x, y);
+    }, 460);
+  });
+  window.addEventListener('pointerup', () => clearTimeout(timer));
+  window.addEventListener('pointercancel', () => { clearTimeout(timer); inspected = null; });
+  // Releasing a long press on a puzzle choice must not spend a guess.
+  // The next pointerdown clears this guard. Keyboard clicks have zero detail.
+  document.addEventListener('click', e => {
+    if (e.detail && inspected?.contains(e.target)){
+      inspected = null;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+}
 $('#bMenu').onclick = () => openMenu();
 
 /* ---------------- the win ---------------- */
@@ -390,35 +442,42 @@ function showScreen(name){
 function goHome(keepTable){ handCard.cancel?.(); if (!keepTable && NET.active()) NET.leave(); token++; S = null; LS = null; $('#lesson').hidden = true; document.body.classList.remove('inlesson', 'picking'); hideInfo(); tenseNow = -1; setTension(0); closeOverlay(); [...$('#strokes').children].forEach(c => leave(c, 200)); document.body.classList.remove('moment', 'acting'); renderHome(); showScreen('home'); }
 
 const LENGTHS = [[1, 'One hand', 'One hand'], [4, 'Four hands', 'Four hands'], [16, 'Sixteen hands', 'Sixteen hands, a full game']];
-/* the title screen: the name, one big Play, three small round buttons, and sound in the corner */
-function renderHome(quiet, delay = 0){
+// Use the same artwork as the table. Cache the markup across visits to the title.
+let titleTiles;
+function titleArt(){
+  return titleTiles ||= `<div class="tile-fan" aria-hidden="true">
+    ${[18,13,31].map(t => `<i><svg viewBox="0 0 200 266">${faceArt(t)}</svg></i>`).join('')}
+    <svg class="glints" viewBox="0 0 340 156" fill="#ffe099">
+      <path d="M29 45q1 11 10 12-9 1-10 12-2-11-11-12 9-1 11-12M314 31q1 16 13 17-12 1-13 16-2-15-14-16 12-1 14-17M280 7q1 8 7 9-6 1-7 8-1-7-7-8 6-1 7-9"/>
+      <circle cx="68" cy="19" r="3"/><circle cx="19" cy="83" r="2.5"/><circle cx="320" cy="90" r="3"/>
+    </svg></div>`;
+}
+function renderHome(quiet){
   const r = peekResume();
   const resume = r ? (r.totalHands > 1 ? `Hand ${r.handNo + 1} of ${r.totalHands}` : 'Your game is waiting') : '';
-  const atTable = NET.active() && NET.table;
-  $('#screen-home').innerHTML = `<div class="corner r" data-audio></div>
+  $('#screen-home').innerHTML = `
     <div class="title">
-      <div class="logo" style="--i:0"><span class="seal">風</span><span class="wm">Tilewind</span></div>
-      <div class="sub" style="--i:1">Hong Kong Mahjong</div>
-      <button class="gb big red ${resume ? 'two' : ''}" id="hPlay" style="--i:2"><span style="display:flex;gap:12px;align-items:center">${ICON.play}${r ? 'Continue' : 'Play'}</span>${resume ? `<small class="resume">${resume}</small>` : ''}</button>
-      <div class="trio" style="--i:3">
-        <button class="ibl" id="hHow"><span class="ib">${ICON.help}</span>How to play</button>
-        <button class="ibl" id="hChallenge">Tile Challenge</button>
-        ${NET.onlineURL() ? `<button class="ibl" id="hOnline"><span class="ib ${NET.onlineSaved() ? 'lit' : ''}">${ICON.globe}</span>${NET.onlineSaved() ? 'Your table' : 'Online'}</button>` : ''}
-        <button class="ibl" id="hFriends"><span class="ib ${atTable ? 'lit' : ''}">${ICON.friends}</span>${atTable ? 'Your table' : 'Friends'}</button>
-        <button class="ibl" id="hSet"><span class="ib">${ICON.gear}</span>Settings</button>
+      <div class="wordmark">${titleArt()}<h1>Tilewind</h1><div class="origin">Hong Kong Mahjong</div></div>
+      <div class="play-area">
+        <button class="gb big red" id="hPlay">${ICON.play}<span>${r ? 'Continue' : 'Play'}${resume ? `<small>${resume}</small>` : ''}</span></button>
+        <div class="quick-links">
+          <button class="ibl" id="hHow">${ICON.help}How to play</button>
+          <button class="ibl" id="hChallenge"><span class="guides">${[2,1,3].map(s => charOf(s).svg(s === 1 ? 'happy' : 'idle')).join('')}</span>Tile Challenge</button>
+        </div>
       </div>
       ${homeCards()}
       ${profile.hands > 0 ? todayStrip() : ''}
-    </div>`;
+    </div>
+    ${friendsMenu()}
+    <div class="corner r"><button class="ib" id="hSet" aria-label="Settings" title="Settings">${ICON.gear}</button><span data-audio></span></div>`;
   audioButtons($('#screen-home [data-audio]'));
-  const hs = $('#screen-home'); hs.classList.remove('home-in'); hs.style.setProperty('--d', delay + 'ms');
+  const hs = $('#screen-home'); hs.classList.remove('home-in');
   if (!quiet){ void hs.offsetWidth; hs.classList.add('home-in'); }
   // the very first Play starts the short lesson (it has a Skip button), then the guided first hand
   $('#hPlay').onclick = () => { arm(); if (!profile.tut){ firstPlay(); if (!profile.lessonDone) startLesson(true); else startGame('tut'); return; } firstPlay(); playOrResume(); };
   $('#hChallenge').onclick = openChallenge;
   $('#hHow').onclick = () => { arm(); lessonIdx = 0; openBook('rules'); };
-  $('#hFriends').onclick = () => { arm(); openFriends(); };
-  if ($('#hOnline')) $('#hOnline').onclick = () => { arm(); openOnline(); };
+  bindFriendsMenu();
   $('#hSet').onclick = () => openBook('settings');
   $('#hDaily').onclick = () => { arm(); if (!profile.tut){ $('#hPlay').click(); return; } startGame('daily'); };
   $('#hBook').onclick = () => openBook('hands');
@@ -431,13 +490,13 @@ function homeCards(){
   const db = profile.daily[dayKey()], ri = rankInfo();
   const replay = Number.isFinite(db);
   const action = !profile.tut ? 'Learn' : replay ? 'Replay' : 'Play';
-  const daily = !profile.tut ? 'Learn to play first. Then try 1 quick hand.'
-    : replay ? `Try the same starting tiles. Your best today is <strong>${db > 0 ? '+' : ''}${db} points.</strong>`
-    : 'Play 1 quick hand. Each try starts with the same tiles.';
-  return `<div class="hcards" style="--i:4">
-    <button class="hc" id="hDaily"><b>Daily Hand <span>${action}</span></b><small>${daily}</small></button>
-    <button class="hc" id="hBook"><b>Collection</b><small>${stampCount()} of ${COLLECTION.length} bonuses won</small></button>
-    <button class="hc" id="hRank"><b>Rank: ${ri.name}</b><span class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></span><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'The top rank'}</small></button>
+  const daily = !profile.tut ? 'Try it after the lesson.'
+    : replay ? `Your best today is <strong>${db > 0 ? '+' : ''}${db} points.</strong>`
+    : 'Play today’s hand.';
+  return `<div class="hcards">
+    <button class="hc" id="hDaily">${ICON.calendar}<b>Daily Hand <span>${action}</span></b><small>${daily}</small></button>
+    <button class="hc" id="hBook">${ICON.album}<b>Collection</b><small>${stampCount()} of ${COLLECTION.length} bonuses won</small></button>
+    <button class="hc" id="hRank">${ICON.trophy}<b>Rank: ${ri.name}</b><span class="bar"><i style="width:${Math.round(ri.frac * 100)}%"></i></span><small>${ri.next ? `${ri.into} of ${ri.need} XP to ${ri.next}` : 'The top rank'}</small></button>
   </div>`;
 }
 /* the first Play needs no questions: a new player gets the gentle table, and is asked what they know after the first hand */

@@ -92,11 +92,21 @@ function feltColor(n = 1024){
   return canvasTex(n, n, (ctx, w, h) => {
     const img = ctx.createImageData(w, h), d = img.data, N = 14, lo = new Float32Array((N + 1) * (N + 1));
     for (let i = 0; i < lo.length; i++) lo[i] = Math.random();
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){
-      const gx = x / w * N, gy = y / h * N, x0 = Math.floor(gx), y0 = Math.floor(gy); let fx = gx - x0, fy = gy - y0; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-      const a = lo[y0 * (N + 1) + x0], b = lo[y0 * (N + 1) + x0 + 1], c = lo[(y0 + 1) * (N + 1) + x0], e = lo[(y0 + 1) * (N + 1) + x0 + 1];
-      const patch = (a + (b - a) * fx) * (1 - fy) + (c + (e - c) * fx) * fy;
-      const v = 214 + patch * 24 + Math.random() * 17, i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+    // This texture is square. Smooth each axis once and interpolate the
+    // 15 control points once per scanline, leaving only one mix per pixel.
+    const cell = new Uint8Array(n), fraction = new Float32Array(n), row = new Float32Array(N + 1);
+    for (let i = 0; i < n; i++){
+      const q = i / n * N, f = q - Math.floor(q);
+      cell[i] = Math.floor(q); fraction[i] = f * f * (3 - 2 * f);
+    }
+    for (let y = 0; y < h; y++){
+      const start = cell[y] * (N + 1), fy = fraction[y];
+      for (let j = 0; j <= N; j++) row[j] = lo[start + j] * (1 - fy) + lo[start + j + N + 1] * fy;
+      for (let x = 0; x < w; x++){
+        const j = cell[x], fx = fraction[x], patch = row[j] + (row[j + 1] - row[j]) * fx;
+        const v = 214 + patch * 24 + Math.random() * 17, i = (y * w + x) * 4;
+        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+      }
     }
     ctx.putImageData(img, 0, 0);
   });
@@ -343,8 +353,8 @@ function dress(o){
   o.material = tier === 0 ? (Array.isArray(rich) ? rich.map(liteOf) : liteOf(rich)) : rich;
 }
 /* the room's reflections, made the first time a look needs them (the Low look never does; the tile pictures do) */
-let envTex = null;
-function envMap(){ if (!envTex){ const pm = new T3.PMREMGenerator(renderer); envTex = pm.fromScene(roomEnv(), .04).texture; pm.dispose(); } return envTex; }
+let envTex = null, glUnavailable = false;
+function envMap(){ if (!envTex && !glUnavailable){ const pm = new T3.PMREMGenerator(renderer); envTex = pm.fromScene(roomEnv(), .04).texture; pm.dispose(); } return envTex; }
 /* ---------- a soft room for reflections (after three.js RoomEnvironment, MIT) ---------- */
 function roomEnv(){
   const s = new T3.Scene(), box = new T3.BoxGeometry(); box.deleteAttribute('uv');
@@ -451,14 +461,19 @@ function buildBackdrop(){ quietly(() => {
 function buildCups(){ quietly(() => {
   // tea: a celadon cup on each corner of the rail
   const prof = [[0, 0], [.42, 0], [.46, .05], [.5, .12], [.6, .5], [.66, .78], [.62, .8], [.55, .52], [.44, .14], [0, .14]].map(([x, y]) => new T3.Vector2(x, y));
-  const cupGeo = new T3.LatheGeometry(prof, 40), cel = new T3.MeshPhysicalMaterial({ color: 0x9DB8A0, roughness: .22, clearcoat: 1, clearcoatRoughness: .1, envMapIntensity: .9, side: T3.DoubleSide });
+  const cupGeo = new T3.LatheGeometry(prof, tier ? 40 : 24), cel = new T3.MeshPhysicalMaterial({ color: 0x9DB8A0, roughness: .22, clearcoat: 1, clearcoatRoughness: .1, envMapIntensity: .9, side: T3.DoubleSide });
   const teaM = new T3.MeshPhysicalMaterial({ color: 0x5a2e0c, roughness: .08, clearcoat: 1, transmission: 0, envMapIntensity: 1 });
-  const teaGeo = new T3.CircleGeometry(.56, 32);
-  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]){
-    const g = new T3.Group(); const c = new T3.Mesh(cupGeo, cel); c.castShadow = true; c.receiveShadow = true;
-    const t = new T3.Mesh(teaGeo, teaM); t.rotation.x = -Math.PI / 2; t.position.y = .58; g.add(c, t);
-    g.position.set(x * 13.95, .77, z * 13.95); g.scale.setScalar(1.05); scene.add(g); room.cups.push(g);
+  // Four cups share one draw, and all four tea surfaces share another.
+  const cups = new T3.InstancedMesh(cupGeo, cel, 4);
+  const tea = new T3.InstancedMesh(new T3.CircleGeometry(.56, tier ? 32 : 24).rotateX(-Math.PI / 2), teaM, 4);
+  cups.castShadow = true; cups.receiveShadow = true;
+  const matrix = new T3.Matrix4().makeScale(1.05, 1.05, 1.05);
+  for (let i = 0; i < 4; i++){
+    const x = (i & 1) ? -13.95 : 13.95, z = (i & 2) ? -13.95 : 13.95;
+    cups.setMatrixAt(i, matrix.setPosition(x, .77, z));
+    tea.setMatrixAt(i, matrix.setPosition(x, .77 + .58 * 1.05, z));
   }
+  scene.add(cups, tea); room.cups.push(cups, tea);
 }); }
 function buildTable(){
   scene.background = new T3.Color(0x0b0a08); scene.fog = new T3.Fog(0x0b0a08, 70, 150);
@@ -467,9 +482,15 @@ function buildTable(){
   // walnut rail: four boards, grain running along each one
   rail = new T3.Group();
   const longBar = roundedBox(29.4, .8, 1.5, 2, .16), sideBar = roundedBox(26.4, .8, 1.5, 2, .16);
-  for (const [geo, x, z, ry] of [[longBar, 0, 13.95, 0], [longBar, 0, -13.95, Math.PI], [sideBar, 13.95, 0, Math.PI / 2], [sideBar, -13.95, 0, -Math.PI / 2]]){
-    const m = new T3.Mesh(geo, M.walnut); m.position.set(x, .36, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; rail.add(m);
-  }
+  // Bake each board's transform into the vertices, preserving wood UVs.
+  const border = new T3.Mesh(merge([
+    longBar.clone().translate(0, .36, 13.95),
+    longBar.rotateY(Math.PI).translate(0, .36, -13.95),
+    sideBar.clone().rotateY(Math.PI / 2).translate(13.95, .36, 0),
+    sideBar.rotateY(-Math.PI / 2).translate(-13.95, .36, 0)
+  ]), M.walnut);
+  border.castShadow = border.receiveShadow = true;
+  rail.add(border);
   scene.add(rail);
   // the table's apron, so the rail does not float
   const apron = new T3.Mesh(new T3.BoxGeometry(29.8, 3.4, 29.8), M.walnut); apron.position.y = -1.72; rail.add(apron);
@@ -604,11 +625,13 @@ function buildRack(){
   rackGlow.rotation.x = -Math.PI / 2; rackGlow.position.set(0, .012, 1.3); rackGlow.visible = false; rackGroup.add(rackGlow);
 }
 function rackBar(len){
-  const g = new T3.Group();
-  const base = new T3.Mesh(roundedBox(len, .26, 1.25, 2, .06), M.rack); base.position.set(0, .13, .05); base.castShadow = base.receiveShadow = true;
-  const back = new T3.Mesh(roundedBox(len, 1.05, .2, 2, .06), M.rack); back.position.set(0, .55, -.62); back.rotation.x = -.26; back.castShadow = back.receiveShadow = true;
-  const lip = new T3.Mesh(roundedBox(len, .12, .14, 2, .04), M.rack); lip.position.set(0, .29, .6); lip.castShadow = lip.receiveShadow = true;
-  g.add(base, back, lip); return g;
+  const bar = new T3.Mesh(merge([
+    roundedBox(len, .26, 1.25, 2, .06).translate(0, .13, .05),
+    roundedBox(len, 1.05, .2, 2, .06).rotateX(-.26).translate(0, .55, -.62),
+    roundedBox(len, .12, .14, 2, .04).translate(0, .29, .6)
+  ]), M.rack);
+  bar.castShadow = bar.receiveShadow = true;
+  return bar;
 }
 
 /* ---------- tiles ---------- */
@@ -824,7 +847,7 @@ function handSlots(n, loose){
   return out;
 }
 function layoutRack(){
-  for (const b of rackBars) rackGroup.remove(b);
+  for (const b of rackBars){ rackGroup.remove(b); b.geometry.dispose(); }
   rackBars = [];
   const len = rows === 1 ? 16.4 : 8.9;
   if (rackGlow) rackGlow.scale.set(len * 1.04, 1.4, 1);
@@ -1177,7 +1200,9 @@ function lookAtSeat(pi){
 function lookHome(){ Object.assign(lookT, LOOK0); lookSeat = 0; wake(); lookChanged(); }
 const lookAway = () => Math.abs(lookT.yaw) > .02 || Math.abs(lookT.tilt) > .01 || Math.abs(lookT.zoom - 1) > .02 || Math.abs(lookT.px) + Math.abs(lookT.pz) > .05;
 function lookChanged(){ if (typeof onLook === 'function') onLook(lookAway(), lookSeat); }
-let homeYaw = 0; // v12: on the title screen the camera drifts slowly around the table
+// The illustrated title covers the table. Only Collection previews reveal it.
+const coveredHome = () => mode === 'home' && !document.body.classList.contains('peeking');
+let homeWarmed = false, homeYaw = 0;
 function updateCam(){
   const g = mode === 'game';
   const R = cv.R * (1 - pushZoom * push) * (g ? look.zoom : 1), tilt = cv.tilt + (g ? look.tilt : 0), yaw = (g ? look.yaw : 0) + homeYaw;
@@ -1244,16 +1269,28 @@ function wake(camOnly, rackOnly = false){
 }
 function invalidate(){ wake(); }
 function frame(now){
-  // the title screen drifts with nothing else moving: draw it at 30 frames a second, it reads the same and costs half
+  // Warm the renderer once on the title, then leave the GPU asleep. This
+  // includes cosmetic changes, pointer motion and returning from a match.
+  if (coveredHome() && homeWarmed){
+    needFrame = running = driftOnly = window.TW_busy = false;
+    return;
+  }
+  // A Collection preview with only the camera moving never needs more than 30 fps.
   if (driftOnly && !needFrame && now - lastDraw < 31){ requestAnimationFrame(frame); return; }
   // a machine that cannot hold 60 draws an even 30 instead of a ragged 40: every other screen refresh
-  if (fps30 && now - lastDraw < 24 && !window.TW_fast){ requestAnimationFrame(frame); return; }
+  // Limit the opening burst on devices already identified as slow. Waiting
+  // for the automatic quality check lets whole walls of tiles queue up.
+  const slowDeal = dealPhase && tier === 0 && window.TW_auto && lowGuess();
+  if ((fps30 || slowDeal) && now - lastDraw < 24 && !window.TW_fast){ requestAnimationFrame(frame); return; }
   // This draw satisfies the pending wake. Only a new wake during the frame
   // or ongoing motion should request another full redraw.
   needFrame = false;
   lastDraw = now;
   // time runs by the clock: a slow frame moves everything further, nothing goes into slow motion. Eases take the whole step;
   // the springs (camera, look, push, settle) take it in pieces of a thirtieth of a second, so they stay steady
+  // A wake during an input task can be later than the browser's timestamp
+  // for its first animation frame. Never rewind a tile or the camera.
+  now = Math.max(now, lastT);
   const raw = now - lastT, dt = Math.min(.5, raw / 1000), nsp = Math.max(1, Math.ceil(dt / .034)), ds = dt / nsp; lastT = now;
   let busy = false, rackMoving = false;
   const slow = now < slowUntil ? .32 : now < hurryUntil ? 2.6 : 1;
@@ -1296,7 +1333,7 @@ function frame(now){
   // Settle the turn light quickly on Low so it does not keep redrawing
   // the board behind the player's hand after every claim.
   if (boardFx(!tier && !swell && !swellT ? dt * 2 : dt, now)) busy = true;
-  const drift = mode === 'home' && tier > 0 && !reduced() && !window.TW_fast && !document.hidden; // the Low look keeps the title still: drawn once, sharp, and then nothing to draw
+  const drift = mode === 'home' && !coveredHome() && tier > 0 && !reduced() && !window.TW_fast && !document.hidden;
   { const tgt = drift ? Math.sin(now / 11000) * (W < H ? .12 : .3) : 0, d = tgt - homeYaw; if (Math.abs(d) > .0004){ homeYaw += d * Math.min(1, dt * (drift ? 3 : 2.4)); if (!drift) busy = true; } else homeYaw = tgt; }
   updateCam(); cam.position.y += settle; cam.updateMatrixWorld();
   const c0 = prof.on ? performance.now() : 0;
@@ -1384,6 +1421,10 @@ function stepDown(){
    no clear coat or cloth sheen, and draws at one pixel per screen pixel or fewer. */
 let lastCast = null;
 const TEXS = () => { const out = new Set(); for (const sc of [scene, hscene]) sc.traverse(o => { if (o.material) for (const m of [].concat(o.userData.rich || o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap', 'emissiveMap']) if (m[k] && m[k].isCanvasTexture) out.add(m[k]); }); return out; };
+function clearShadow(light){
+  light.shadow.dispose();
+  light.shadow.map = light.shadow.mapPass = null;
+}
 function applyTier(keepPx){
   const cast = tier > 0;
   // Tier changes keep the rack's original curves and the same face atlas.
@@ -1393,7 +1434,7 @@ function applyTier(keepPx){
   for (const l of [spot, hspot]){
     l.castShadow = cast; const big = l === spot && tier === 2 ? 2048 : l === spot ? 2048 : 1024;
     l.shadow.mapSize.set(big, big); l.shadow.radius = tier === 2 ? (l === spot ? 5 : 3) : 1; l.shadow.bias = tier === 2 ? -.00012 : -.0003;
-    if (l.shadow.map){ l.shadow.map.dispose(); l.shadow.map = null; } if (l.shadow.mapPass){ l.shadow.mapPass.dispose(); l.shadow.mapPass = null; }
+    clearShadow(l);
   }
   M.shadow.opacity = cast ? .5 : .78;
   if (cast){ syncBump(); richMaps(); }
@@ -1416,6 +1457,7 @@ function ledgeTop(){
 }
 const NOGL = /[?&]nogl=1/.test(location.search); // test only: run every motion but skip drawing, for many windows on one machine
 function draw(moving){
+  if (glUnavailable) return;
   if (NOGL){ scene.updateMatrixWorld(); hscene.updateMatrixWorld(); cam.updateMatrixWorld(); hcam.updateMatrixWorld(); return; }
   renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
   // Three clears color and depth when rendering the solid scene background.
@@ -1425,7 +1467,18 @@ function draw(moving){
   if (tier === 0) syncLite();
   scene.updateMatrixWorld();
   if (tableTilesDirty){ fillBatch(mainB, tiles); tableTilesDirty = false; tableValid = false; }
-  // the board under your rack covers the bottom of the screen: the table is not drawn there only to be painted over
+  if (coveredHome()){
+    // Warm all tile and rail programs by drawing a miniature table. Just
+    // scissoring a blank corner leaves shader work until the first deal.
+    const w = Math.min(W, 160), h = Math.min(H, 100);
+    renderer.setViewport(0, 0, w, h);
+    renderer.setScissor(0, 0, w, h); renderer.setScissorTest(true);
+    renderer.render(scene, cam);
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+    homeWarmed = true;
+    return;
+  }
+  // The ledge behind the rack hides the bottom of the table.
   const cut = handH > 0 && rackLedge.visible ? ledgeTop() : H;
   renderer.shadowMap.needsUpdate = sh;
   // the smaller table only for a sustained move (not a single throw), held for the whole of it, and never again within a
@@ -1974,30 +2027,29 @@ function pick(ev){
   return best;
 }
 
-/* ---------- home: a still life on the table. Coming back from a hand, every tile travels home ---------- */
+/* ---------- home: a still life for Collection previews ---------- */
 let fixIn = 0, fixT = 0;
-function stillLife(first){
+function stillLife(){
   rackTilesDirty = true;
   const show = new Map();
   const picks = [[36, -3.1, .4, -14], [72, -1.95, .1, -6], [124, -.8, 0, 0], [128, .37, .05, 6], [108, 1.55, .2, 12], [16, 2.75, .55, 18]];
   for (const [id, x, z, a] of picks) show.set(id, { x, y: LIE, z: z + 1, rx: 0, ry: -a * DEG, rz: 0, sc: 1 });
-  let k = 0; const stackAt = new Map();
-  for (const id of STILL_ORDER){ if (show.has(id)) continue; const st = slotStack(k, 0, 1); show.set(id, wallPose(st.g, st.top ? 1 : 0, id)); stackAt.set(id, st); k++; }
-  const rm = reduced();
+  let k = 0;
   for (const o of tiles){
-    const p = Object.assign({}, show.get(o.id)), h = hand.get(o.id), st = stackAt.get(o.id), wall = !!st;
-    o.rim.visible = false;
-    // your rack is leaving with the screen: its tiles wait under the cloth near your seat
-    if (!first && o.where === 'hand' && h && h.g.visible && handH > 0){ o.g.visible = true; o.tgt = { x: 0, y: Y_UNDER, z: 10, rx: DOWN, ry: 0, rz: 0, sc: 1 }; snap(o); o.shown = true; }
+    const h = hand.get(o.id);
     if (h){ h.g.visible = false; h.active = false; h.tgt = null; h.tw = null; h.sinking = false; }
-    o.pendingHand = null; o.pendingMain = null; o.wait = 0; o.where = 'main';
-    if (first || !o.g.visible || !o.tgt && !o.shown){ o.g.visible = true; o.tgt = p; snap(o); }
-    else if (moved(o.tgt, p) || o.pos.y < -.05){
-      // everything goes down into the table together, then the wall comes up in one wave round it
-      const g = st ? (st.g - SIDE_ORDER.indexOf(0) * 18 + 72) % 72 : 36;
-      setTarget(o, p, { keepPos: true, path: 'under', sinkDur: .2, dwell: rm ? 0 : .12 + g * .0075 + (st && st.top ? .035 : 0) });
+    o.rim.visible = false; o.pendingHand = o.pendingMain = null;
+    o.wait = 0; o.active = false; o.landSnd = null; o.where = 'main';
+    o.g.visible = true; o.shown = false; o.zone = show.has(o.id) ? 'lay' : 'wall';
+  }
+  for (const id of STILL_ORDER){
+    const o = tiles[id], p = show.get(id);
+    if (p) o.tgt = p;
+    else {
+      const st = slotStack(k++, 0, 1);
+      o.tgt = wallPose(st.g, st.top ? 1 : 0, id);
     }
-    o.shown = false; o.zone = wall ? 'wall' : 'lay';
+    snap(o);
   }
   lastHandKey = null; lastDiscardId = null; lastRackIdx = new Map();
   fixT = 0; turnIT = 0; warmT = 0; swellT = 0; if (!booting) expoT = 1; winMark = null; setTurnFx(-1, -1); wake();
@@ -2016,7 +2068,8 @@ function fixtures(dt){ // plaques sink into the rail, the marker and the dealer'
 const RAIL_K = new T3.Color(0xd8c8bc), RACK_K = new T3.Color(0x8a6a58);
 function applyTheme(th, now){
   if (!ok){ theme = th; return; }
-  if (!now && !booting && theme && !reduced()){ dipCb = () => applyTheme(th, true); dipT = 1; wake(); return; }
+  if (coveredHome()){ dip = dipT = 0; dipCb = null; }
+  else if (!now && !booting && theme && !reduced()){ dipCb = () => applyTheme(th, true); dipT = 1; wake(); return; }
   theme = th;
   M.felt.color.set(th.felt).multiplyScalar(.58); M.felt.sheenColor.set(th.sheen).multiplyScalar(.5); // v11: the cloth sits deeper under the lamp
   M.walnut.map = th.wood === 'light' ? lightWood() : woodDark; M.walnut.color.set(th.rail).multiply(RAIL_K); M.walnut.needsUpdate = true;
@@ -2043,7 +2096,7 @@ function dragStart(ev){
   if (!canArrange()) return;
   const id = pick(ev); if (id === null) return;
   const h = hand.get(id); if (!h || !h.tgt) return;
-  if (!reduced()){ h.fx = { kind: 'press', t: 0, dur: .16 }; h.active = true; wake(); } // the tile answers the press at once
+  if (!reduced()){ h.fx = { kind: 'press', t: 0, dur: .16 }; h.active = true; wake(false, true); } // a rack-only press can reuse the settled table
   drag = { id, x0: ev.clientX, y0: ev.clientY, moved: false, origin: h.pos.clone(), home: Object.assign({}, h.tgt), lastY: ev.clientY, lastT: performance.now(), vy: 0, ins: null, out: false };
   try { canvas.setPointerCapture(ev.pointerId); } catch(e){}
 }
@@ -2192,6 +2245,9 @@ function renderTileImages(n = 42){
   if (n >= 42){ n = 0; if (!tileRush) tileRush = setInterval(() => { renderTileImages(4); if (tileT >= 42){ clearInterval(tileRush); } }, 50); }
   if (n <= 0) return false;
   if (!tier && !tileMat && CanvasRenderingContext2D.prototype.roundRect){ lowIcons(n); return false; }
+  // Keep the same picture queued while WebGL is unavailable. The next
+  // background pass retries it instead of saving an empty readback.
+  if (renderer.getContext().isContextLost()) return false;
   const iw = 150, ih = 210;
   // the Low look draws the pictures with its own plain materials: no reflections of a room to work out first (that, and
   // building the rich shaders, was most of a long stall the first time a picture was drawn)
@@ -2228,6 +2284,7 @@ function renderTileImages(n = 42){
     }
     renderer.setScissorTest(false);
     gl.readPixels(0, 0, iw * 2 * batch, ih, gl.RGBA, gl.UNSIGNED_BYTE, all); // just this strip (a copy of the canvas would take all of it), rows bottom up
+    if (gl.isContextLost()) break;
     const rw = iw * 2 * batch * 4;
     for (let j = 0; j < batch; j++, tileT++){
       const img = g2.createImageData(iw, ih), d = img.data;
@@ -2318,13 +2375,32 @@ async function init(host){
   ok = true; if (learned && learned.tier <= tier){ tier = learned.tier; pxCap = Math.max(Math.min(1, devicePixelRatio || 1), learned.px); fps30 = !!learned.f30; window.TW_fps30 = fps30; if (learned.ts) setTableScale(Math.max(.75, learned.ts)); if (learned.room === false) setRoom(false); applyTier(true); } else { applyTier(); if (!tier && window.TW_auto && lowGuess()) setTableScale(.75); } // drawing in software: the moving table smaller from the start
   performance.mark('tw-tier');
   qHold = performance.now() + 1500;
-  window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; if (mode === 'game' || tier === 0){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
+  window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || coveredHome()) return; if (mode === 'game' || tier === 0){ if (par.tx || par.tz){ par.tx = 0; par.tz = 0; wake(); } return; } par.tx = (e.clientX / W - .5) * -.35; par.tz = (e.clientY / H - .5) * -.22; wake(true); });
   window.addEventListener('resize', resize);
   // the graphics chip can be taken away (a Chromebook short of memory does this). The browser usually gives it back:
   // then everything is sent to it again and the table is drawn. If it does not come back soon, say so plainly
   let lostT = 0;
-  canvas.addEventListener('webglcontextlost', () => { clearTimeout(lostT); lostT = setTimeout(() => glLost(true), 4000); });
-  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lostT); glLost(false); shadowDirty = 2; invalidate(); });
+  canvas.addEventListener('webglcontextlost', () => {
+    glUnavailable = true;
+    clearTimeout(lostT); lostT = setTimeout(() => glLost(true), 4000);
+    // Detach Three's old GPU dispose handlers now, before a tier change
+    // or resize can try to free stale buffers in the replacement context.
+    // The geometry arrays and canvas pixels remain available for upload.
+    for (const sc of [scene, hscene, lowScene]) sc?.traverse(o => o.geometry?.dispose());
+    for (const t of TEXS()) t.dispose();
+    tileMat?.map.dispose(); tableCopy?.dispose(); lowTex?.dispose();
+    clearShadow(spot); clearShadow(hspot);
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    glUnavailable = false;
+    clearTimeout(lostT); glLost(false);
+    // Three uploads the canvas textures again, but the room reflections
+    // lived only on the GPU. Rebuild them even if the title hides the table.
+    envTex = null;
+    scene.environment = hscene.environment = tier ? envMap() : null;
+    homeWarmed = false;
+    invalidate(); // redraw shadows and recapture the settled board
+  });
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp);
   canvas.addEventListener('pointermove', onMove);
@@ -2352,10 +2428,34 @@ function glLost(on){
   el.hidden = false;
 }
 function setMode(m){
-  const first = mode === 'none';
+  const fromHome = coveredHome();
   mode = m; Object.assign(lookT, LOOK0); Object.assign(look, LOOK0); lookSeat = 0; orbit = null; lookChanged();
   if (!ok) return;
-  if (m !== 'game'){ stillLife(first); pushT = 0; }
+  if (m !== 'game'){
+    // The previous hand is already covered. A preview always opens on the
+    // settled sample table, even if a player just left a moving hand.
+    stillLife();
+    flipF = -1; flipWind = null; marker.g.rotation.x = marker.g.position.y = 0;
+    for (const P of plaques){
+      P.flipF = null; P.g.rotation.x = P.tip; P.shown = null; P.key = '';
+    }
+    push = pushV = pushT = settle = settleV = 0;
+    fixtures(1);
+  } else if (fromHome){
+    // No title tiles should appear on the first card or wash into a lesson.
+    for (const o of tiles){
+      o.zone = 'pile'; o.active = false; o.landSnd = null;
+      o.tgt = { x: 0, y: Y_UNDER, z: 0, rx: DOWN, ry: 0, rz: 0, sc: 1 };
+      snap(o);
+    }
+    homeYaw = par.x = par.z = par.tx = par.tz = 0;
+  }
+  // A covered title needs no camera move into the opening card. The
+  // lesson-to-table transition stays in game mode and keeps its tween.
+  if (fromHome || m !== 'game'){
+    camInit = false;
+    rackY = rackGroup.position.y = 0; rackLedge.position.y = -.3;
+  }
   resize();
 }
 /* waits inside the deal end early when the player taps: the tiles finish their trip quickly instead of jumping */
@@ -2381,9 +2481,17 @@ async function deal(showCard){
   try {
     const card = showCard?.();
     let fast = reduced();
-    const out = tiles.some(o => o.g.visible) || [...hand.values()].some(h => h.g.visible);
+    const rackOut = [...hand.values()].some(h => h.g.visible);
+    const out = rackOut || tiles.some(o => o.g.visible);
     // the last hand goes down into the table, all at once
-    if (out){ dealPhase = 'wash'; lastHandKey = null; render(); await pause(fast ? 260 : 360); }
+    if (out){
+      // Only a real previous hand needs time to sink. The hidden preview
+      // is already under the felt, so the first deal can start immediately.
+      const wash = rackOut || tiles.some(o => o.g.visible && o.zone !== 'pile');
+      dealPhase = 'wash'; lastHandKey = null; render();
+      if (wash) await pause(fast ? 260 : 360);
+      else if (!tier){ fixtures(1); turnPos.copy(turnPosT); }
+    }
     // Clear the previous hand immediately, but let the player read the opening card before dealing.
     if (card && S.mode === 'play'){ await card; if (my !== token) throw ABORT; }
     lastHandKey = null;
@@ -2400,12 +2508,23 @@ async function deal(showCard){
         button.onclick = finishDeal; button.hidden = false;
         if (card) button.focus({ preventScroll: true });
       }
+      // Budget from the first frame after the card. If rendering stalls,
+      // don't add every missed animation on top of the elapsed time.
+      const start = performance.now(), packets = 17 * DEAL_GAP * 1000 + 480;
+      const waitUntil = async (end, duration) => {
+        const scale = speed();
+        if (S.mode === 'net') return pause(duration);
+        const remaining = start + end * scale - performance.now();
+        if (remaining > 0) await pause(Math.min(duration, remaining / scale));
+        // More than a tile flight late: finish exactly as a tap would.
+        if (performance.now() > start + end * scale + 300) fast = true;
+      };
       dealPhase = 1;
       if (out) sync(); else render();
-      await pause(860);
+      await waitUntil(860, 860);
       if (!fast){
         dealPhase = 2; sync();
-        await pause(17 * DEAL_GAP * 1000 + 480);
+        await waitUntil(860 + packets, packets);
       }
     }
     // The rack is already sorted. Use the same final layout for every path,
@@ -2432,9 +2551,8 @@ async function deal(showCard){
 }
 function warmUp(){
   setTimeout(prewarm, 500);
-  // The loading screen already fades out. Leave the static Low title at full
-  // brightness instead of redrawing the whole table for a second fade.
-  expo = tier && !reduced() ? 0 : 1;
+  // The title fades in over the table, so the lamp is ready for a preview.
+  expo = 1;
   expoT = 1; expoK = 1.5; booting = false;
   if (ok){ renderer.toneMappingExposure = Math.max(.02, expo); wake(); }
 }

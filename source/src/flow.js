@@ -684,13 +684,17 @@ function say(text, ms = 0, opt = {}){
   if (!S || autotest) return;
   const now = Date.now(), cur = S.say && S.say.until > now ? S.say : null, q = S.sayQ = S.sayQ || [];
   ms = Math.max(ms, readMs(text));
-  if (cur && cur.text === text && (!cur.alive || cur.alive())){ cur.until = Math.max(cur.until, now + ms); return; }
+  if (cur && cur.text === text && (!cur.alive || cur.alive())){
+    cur.until = Math.max(cur.until, now + ms);
+    if (opt.rackOnly != null) render({ rackOnly: opt.rackOnly });
+    return;
+  }
   if (opt.keep && cur){ q.push({ text, ms, opt }); return; } // a note waits its turn
   if (cur && cur.keep && cur.until - now > 700) q.unshift({ text: cur.text, ms: cur.until - now, opt: { keep: true } }); // and comes back after an answer to a tap
-  showSay({ text, until: now + ms, keep: !!opt.keep, alive: opt.alive || null });
+  showSay({ text, until: now + ms, keep: !!opt.keep, alive: opt.alive || null }, opt.rackOnly);
 }
-function showSay(o){
-  S.say = o; render();
+function showSay(o, rackOnly){
+  S.say = o; render({ rackOnly });
   setTimeout(() => { if (S && S.say === o) sayNext(); }, o.until - Date.now() + 30);
 }
 function sayNext(){

@@ -34,15 +34,24 @@ function complete(tiles){
     });
     const profile = () => page.evaluate(() => JSON.parse(localStorage.getItem('tilewind.v1')));
     const best = [null, null, null];
+    let mixBest = null;
     for (const [width, height] of [[800, 600], [390, 844]]){
       await page.setViewportSize({ width, height });
       if (width === 800) await page.goto(pathToFileURL(process.argv[2]).href);
       else await page.reload();
       await page.waitForFunction(() => document.querySelector('#hChallenge') && !document.querySelector('#boot'), null, { timeout: 240000 });
+      const blocked = await page.locator('#screen-home').evaluate(home =>
+        [...home.querySelectorAll('button')].filter(b => {
+          const r = b.getBoundingClientRect();
+          return !r.width || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight ||
+            document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') !== b;
+        }).map(b => b.id || b.getAttribute('aria-label')));
+      assert.deepEqual(blocked, [], 'All title actions should fit and be tappable');
       const press = locator => width === 390 ? locator.tap() : locator.click();
       const shot = async tag => {
         if (process.argv[3]) await page.screenshot({ path: process.argv[3] + '/challenge-' + width + '-' + tag + '.png' });
       };
+      await shot('title');
       await press(page.locator('#hChallenge'));
       const challenge = page.locator('.challenge');
       const options = challenge.locator('button.ch-option');
@@ -51,6 +60,8 @@ function complete(tiles){
       async function checkMap(){
         await page.locator('.challenge.ch-map').waitFor();
         assert.equal(await challenge.locator('.ch-stage').count(), 3);
+        assert.equal(await challenge.locator('.ch-mix small').textContent(), mixBest == null ? '5 puzzles' : 'Best ' + mixBest + '/5');
+        assert.ok(await challenge.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'Stage map overflowed');
         for (const [i, name] of ['Bao', 'Kai', 'Mei'].entries()){
           const entry = stage(i);
           assert.match(await entry.textContent(), new RegExp(name));
@@ -59,6 +70,8 @@ function complete(tiles){
         }
       }
       async function playStage(index, missFirst){
+        const mixed = index == null, hosts = new Set(), answers = [];
+        const before = await profile();
         for (let round = 1; round <= 5; round++){
           await options.first().waitFor();
           const step = await challenge.locator('.ch-step').textContent();
@@ -69,19 +82,35 @@ function complete(tiles){
           const types = selector => challenge.locator(selector + ' .tile[data-t]').evaluateAll(tiles => tiles.map(t => +t.dataset.t));
           const given = await types('.ch-given'), choices = await types('.ch-option');
           assert.equal(choices.length, 3);
+          if (mixed){
+            assert.match(step, /^Mix/);
+            hosts.add(await challenge.locator('h2').textContent());
+            assert.equal(given.length === 13, round === 5);
+          }
           const matches = choices.map(t => complete([...given, t].sort((a, b) => a - b)));
           assert.equal(matches.filter(Boolean).length, 1, JSON.stringify({ step, given, choices }));
+          if (mixed && round === 1){
+            // Inspect a wrong answer, release, then keep playing normally.
+            const art = options.nth(matches.indexOf(false)).locator('.tile');
+            await art.hover();
+            await page.mouse.down();
+            try { await page.locator('#info').waitFor({ state:'visible', timeout:5000 }); }
+            finally { await page.mouse.up(); }
+            assert.equal(await challenge.locator('.ch-option:disabled').count(), 0);
+            assert.ok(await next.isHidden());
+          }
           if (round === 1 && missFirst){
-            await shot('pair');
+            if (!mixed) await shot('pair');
             const wrong = options.nth(matches.indexOf(false));
             await press(wrong);
             assert.match(await wrong.getAttribute('class'), /\bwrong\b/);
             assert.ok(await wrong.isDisabled());
             assert.ok(await next.isHidden());
-            await shot('retry');
+            if (!mixed) await shot('retry');
           }
           if (round === 5 && index === 2) await shot('hand');
           const correct = options.nth(matches.indexOf(true));
+          answers.push(choices[matches.indexOf(true)]);
           await press(correct);
           assert.match(await correct.getAttribute('class'), /\bright\b/);
           assert.equal(await challenge.locator('.ch-option.right').count(), 1);
@@ -90,6 +119,20 @@ function complete(tiles){
           await press(next);
         }
         await page.locator('.challenge.ch-summary').waitFor();
+        if (mixed){
+          assert.equal(hosts.size, 3);
+          assert.deepEqual(await challenge.locator('.ch-answers .tile').evaluateAll(tiles => tiles.map(t => +t.dataset.t)), answers);
+          const labels = await challenge.locator('.ch-answers small').allTextContents();
+          assert.deepEqual(labels, [missFirst ? '2 tries' : 'First try', ...Array(4).fill('First try')]);
+          mixBest = Math.max(mixBest ?? 0, missFirst ? 4 : 5);
+          const after = await profile();
+          assert.equal(after.challengeMixBest, mixBest);
+          assert.deepEqual(after.challengeBest, before.challengeBest);
+          assert.deepEqual(after.cos, before.cos ?? { back:'table', wood:'walnut', lamp:'table' });
+          assert.equal(await challenge.locator('.ch-equip').count(), 0);
+          assert.ok(await challenge.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'Mix results overflowed');
+          return;
+        }
         best[index] = Math.max(best[index] ?? 0, missFirst ? 4 : 5);
         assert.deepEqual((await profile()).challengeBest, best);
         const equip = challenge.locator('button.ch-equip');
@@ -100,6 +143,16 @@ function complete(tiles){
 
       await checkMap();
       await shot('map');
+      await press(challenge.locator('.ch-mix'));
+      await playStage(null, width === 800);
+      await shot('mix');
+      if (width === 390){
+        // Retry a new mix and keep the higher score from the previous run.
+        await press(challenge.locator('.ch-replay'));
+        await playStage(null, true);
+      }
+      await press(challenge.locator('.ch-map-btn'));
+      await checkMap();
       await press(stage(0));
       if (width === 800){
         await playStage(0, true);

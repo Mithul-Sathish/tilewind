@@ -5,10 +5,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 const read = file => fs.readFileSync(path.join(__dirname, '../../', file), 'utf8');
 const names = read('v2.html');
-const round = vm.runInNewContext([
+const { advancedRound: round, challengeRound, challengeMix } = vm.runInNewContext([
   names.slice(names.indexOf('const HAN_NUM'), names.indexOf('const C = {')),
   read('src/meta.js').match(/^const hashStr = .*$/m)[0],
-  read('src/advanced.js'), 'advancedRound'
+  read('src/challenge.js'), read('src/advanced.js'), '({ advancedRound, challengeRound, challengeMix })'
 ].join('\n'));
 
 // The smallest tile can only start a Chow, a Pung or the one allowed pair.
@@ -61,3 +61,32 @@ for (const stage of [1, 2]) for (let index = 0; index < 5; index++){
   assert(seen.size >= 10);
   console.log('Stage', stage, 'round', index + 1, 'passed for 1000 seeds and', seen.size, 'distinct hands.');
 }
+
+// Every mix includes all three players, a unique set of puzzles, and
+// a 14-tile finish. Check Bao's puzzles against all 34 tile types too.
+const patterns = new Set(), orders = new Set();
+for (let seed = 0; seed < 1000; seed++){
+  const mix = challengeMix(seed);
+  assert.deepEqual(challengeMix(seed), mix);
+  assert.equal(mix.length, 5);
+  assert.equal(new Set(mix.map(([player]) => player)).size, 3);
+  orders.add(mix.map(([player]) => player).join());
+  const seen = new Set();
+  for (const [n, [stage, index]] of mix.entries()){
+    patterns.add(stage + '/' + index);
+    const { given, answer, options } = stage ? round(stage, index, seed) : challengeRound(index, seed);
+    assert.equal(given.length === 13, n === 4);
+    if (!stage){
+      const valid = Array.from({length:34}, (_, t) => t).filter(t =>
+        fits([...given, t].sort(ascending), given.length % 3 === 1));
+      assert.deepEqual(valid, [answer]);
+      assert.equal(new Set(options).size, 3);
+      assert(options.includes(answer));
+    }
+    seen.add([...given].sort(ascending).join());
+  }
+  assert.equal(seen.size, 5);
+}
+assert.equal(patterns.size, 15);
+assert.equal(orders.size, 4);
+console.log('1000 mixes passed with all 15 puzzle types and 4 player orders.');

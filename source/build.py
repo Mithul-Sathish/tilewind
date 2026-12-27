@@ -17,6 +17,9 @@ core=rep(core,"diff = settings.difficulty","diff = (p.diff != null ? p.diff : S.
 assert 'settings.difficulty' not in core.replace('settings.difficulty >= 1','')
 core=core.replace("settings.difficulty >= 1","S.diff >= 1")
 ICONS={
+ 'calendar':'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M4 10h16"/><path class="f" d="M12 11l1.4 2.6 2.9.4-2 2 .4 3-2.7-1.4L9.3 19l.4-3-2-2 2.9-.4z"/>',
+ 'album':'<path d="M6 3h13v14H6a2 2 0 0 0 0 4h13v-4M4 19V5q0-2 2-2M8 3v14m5.5-10 2.3 3-2.3 3-2.3-3z"/>',
+ 'trophy':'<path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2c0 6 3 7 5 7m11-7h4c0 6-3 7-5 7m-5 3v5m-4 1h8"/>',
  'menu':'<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/>',
  'gear':'<path d="M4 8h9M18 8h2M4 16h2M11 16h9"/><circle cx="15.5" cy="8" r="2.4"/><circle cx="8.5" cy="16" r="2.4"/>',
  'help':'<path d="M9 9.2a3.1 3.1 0 1 1 4.4 2.8c-1 .5-1.4 1.2-1.4 2.3"/><circle class="f" cx="12" cy="17.8" r="1.4"/>',
@@ -36,14 +39,20 @@ ICONS={
 }
 icon=lambda n: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">'+ICONS[n]+'</svg>'
 src=lambda f: open('src/'+f).read()
-ROOM_LINES = "  const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);\n  renderHome(false, 120); showScreen('home'); setTimeout(tilesInBackground, 600);\n  if (!room && NET.onlineSaved()) setTimeout(() => rejoinOnline(NET.onlineSaved()), 700);\n  if (room) setTimeout(() => { if (NET.store.name && NET.store.room === room){ NET.join(room, NET.store.name).catch(e => { lobbyMsg = e.message; openFriends(room); }); } else openFriends(room); }, 700);\n"
+ROOM_LINES = "  const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);\n  renderHome(); showScreen('home'); setTimeout(tilesInBackground, 600);\n  if (!room && NET.onlineSaved()) setTimeout(() => rejoinOnline(NET.onlineSaved()), 700);\n  if (room) setTimeout(() => { if (NET.store.name && NET.store.room === room){ NET.join(room, NET.store.name).catch(e => { lobbyMsg = e.message; openFriends(room); }); } else openFriends(room); }, 700);\n"
 READY_LINE = "  window.TW_ready = true; performance.mark('tw-ready');\n"
 DEBUG_GLOBALS = 'window.TW_state = () => S;\nwindow.TW_themes = THEMES;\nwindow.TW_test = { analyzeDiscards, pickDiscardTile, humanClaim, claimOptions, chowTap, handOrder, groupSort, callCost, unseenFor };\nwindow.TW_net = NET;\nwindow.TW_api = { startLesson, firstQuestion, handOrder, onReorder, sortOnce, groupSort, callCost, setAutoSort, onTableView, onHold, PACE, setKind, weeklyNow, shareCard, rareReveal, COLLECTION, startGame, playOrResume, goHome, openBook, profile, settings, save, endWin, render, paintWin, callStroke, V };\nwindow.TW_autotest = (matches = 3) => new Promise(async res => {\n  autotest = true; let errors = 0;\n  for (let m = 0; m < matches; m++){\n    newMatch(); S.players[0].isHuman = false;\n    try { await runMatch(); } catch(e){ errors++; console.error(e); }\n  }\n  autotest = false; goHome(); res({ errors });\n});\n'
 js = "(() => {\n'use strict';\nif (!window.THREE){ document.getElementById('bootMsg').textContent = 'The game could not load. Try reloading the page.'; return; }\n"
 # Reuse the embedded face fonts in the SVG atlas.
 js += "const FONT_CSS = document.getElementById('tw-face-fonts').textContent;\n"
 js += "const ICON = " + json.dumps({k: icon(k) for k in ICONS}) + ";\n"
-js += names + src('meta.js') + src('faces.js') + src('sound.js') + core + src('view3d.js') + src('flow.js') + src('app.js') + src('challenge.js') + src('advanced.js') + src('more.js') + src('goals.js') + src('lesson.js') + src('net.js') + src('netui.js') + src('online.js') + src('rules.js') + src('skin.js') + src('credits.js') + (src('cmg.js') if CMG else '')
+# Only the normal build can create a lobby, a network connection or a saved identity.
+network = (src('net.js') + src('netui.js') + src('online.js')) if not CMG else '''
+const NET = { active: () => false, live: () => false, onlineURL: () => '', store: {} };
+const friendsMenu = () => '';
+function bindFriendsMenu(){}
+'''
+js += names + src('meta.js') + src('faces.js') + src('sound.js') + core + src('view3d.js') + src('flow.js') + src('app.js') + src('planner.js') + src('challenge.js') + src('advanced.js') + src('more.js') + src('goals.js') + src('lesson.js') + network + src('rules.js') + src('skin.js') + src('credits.js') + (src('cmg.js') if CMG else '')
 js += """
 /* ---------------- boot ---------------- */
 (async () => {
@@ -55,7 +64,7 @@ js += """
   const seasonLine = seasonTick();
   V.setHelpers(settings.helpers);
   const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
-  renderHome(false, 120); showScreen('home'); setTimeout(tilesInBackground, 600);
+  renderHome(); showScreen('home'); setTimeout(tilesInBackground, 600);
   if (!room && NET.onlineSaved()) setTimeout(() => rejoinOnline(NET.onlineSaved()), 700);
   if (room) setTimeout(() => { if (NET.store.name && NET.store.room === room){ NET.join(room, NET.store.name).catch(e => { lobbyMsg = e.message; openFriends(room); }); } else openFriends(room); }, 700);
   TWprog(100);
@@ -79,22 +88,38 @@ window.TW_autotest = (matches = 3) => new Promise(async res => {
 });
 })();
 """
-js=js.replace('/*@ONLINE@*/', __import__('os').environ.get('TW_ONLINE',''))
+js=js.replace('/*@ONLINE@*/', os.environ.get('TW_ONLINE','') if not CMG else '')
 if CMG:
     # no table with friends and no online play: their entry points, the invite link on boot and the rejoin are gone
-    js=rep(js, ROOM_LINES, "  renderHome(false, 120); showScreen('home'); setTimeout(tilesInBackground, 600);\n")
+    js=rep(js, ROOM_LINES, "  renderHome(); showScreen('home'); setTimeout(tilesInBackground, 600);\n")
     js=rep(js, READY_LINE, READY_LINE + "  CMG.event('start');\n")
     if not CMG_DEBUG:
-        js=rep(js, DEBUG_GLOBALS, '')                                   # no test hooks on the page
-        for a, b in [("window.TW_net = NET;", ""), ("window.TW_V = {", "const TW_V_ = {"), ("window.TW_dragdbg = ", "const TW_dragdbg_ = "),
-                     ("window.TW_lesson = () => LS;", "")]:
-            js=rep(js, a, b)
+        # Production alone. Keep the four shared renderer values inside the game closure.
+        js=rep(js, DEBUG_GLOBALS, '')
+        js=rep(js, "'use strict';\n", "'use strict';\nconst viewState = Object.create(null);\n")
+        js=re.sub(r'\bwindow\.TW_(chars|atlas|auto|gpu)\b', r'viewState.\1', js)
+        # Test inputs always use their absent values, even if the host defines them.
+        js=re.sub(r'\bwindow\.TW_(?:fast|holdMs|coached|kind|feed|shy|v8ai)\b', 'undefined', js)
+        # Whole-line debug exports, test logs and the optional frame-time display.
+        js=re.sub(r'(?m)^[ \t]*window\.TW_(?:net|lesson|V|dragdbg) = .+;$', '', js)
+        js=re.sub(r'(?m)^[ \t]*if \(.*?window\.TW_(?:bad|fights|sndLog)\b.*$', '', js)
+        # The first log is followed by an else branch for normal match results.
+        js=re.sub(r'(?m)^([ \t]*if \(autotest\)) \(window\.TW_log = .*;$', r'\1 {}', js)
+        js=rep(js, cut('const FPS_ON = ', '/* ---------------- screens', js),
+               'function fpsStart(){}\nfunction fpsStop(){}\n')
+        # Only drop the instrumentation in a chained assignment or inline statement.
+        js=rep(js, 'window.TW_busy = false;', 'false;')
+        js=rep(js, 'else window.TW_prewarm = Math.round(cost);', '')
+        js=re.sub(r'\bwindow\.TW_(?:ready|busy|fps30|px|quality|room|tableScale|aa) = !?\w+;', '', js)
+        js=rep(js, 'if (window.TWprog) TWprog(p);', 'TWprog(p);')
+        assert not re.search(r'\bwindow\.TW', js), 'Unclassified Tilewind global in Coolmath production'
     js=js.replace('location.search', "''")                              # no address options at all (room, online, test switches)
-    js=rep(js, "'Not in this preview. Use mithul-sathish.github.io/tilewind'", "'Not available here.'")
-    js=rep(js, "   No server of ours: PeerJS's free public broker introduces the browsers, then they talk directly (WebRTC).\n", '')
     js=rep(js, "      ${window.Peer ? '<p><b>PeerJS</b> connects you to friends at the same table. MIT License.</p>' : ''}\n", '')  # not in this build
-    assert 'github.io' not in js and 'peerjs.com' not in js
+    assert not any(word in js for word in ('github.io', 'peerjs.com', 'WebSocket', 'tilewind.net', 'hFriends', 'hOnline'))
 shell=src('shell.html').replace('/*@FONTS@*/',open('build/fonts.css').read()).replace('/*@FONTS2@*/',open('build/fonts2.css').read()).replace('/*@FONTS3@*/',open('build/fonts3.css').read()).replace('/*@SKIN@*/',src('skin.css'))
+# Only the populated title screen draws the embedded harbour illustration.
+harbour = base64.b64encode(src('harbour.svg').encode()).decode('ascii')
+shell=rep(shell, '/*@HOME@*/', src('home.css').replace('@HARBOUR@',harbour))
 shell=re.sub(r'\{\{ic:(\w+)\}\}',lambda m: icon(m.group(1)),shell)
 three=open('vendor/three.min.js').read()
 # The pinned UMD wrapper starts with a deprecation notice joined by a comma
@@ -120,7 +145,10 @@ if CMG:
     # Coolmath: no PeerJS (no outside servers, no browser-to-browser links), no Friends or Online buttons, no share card,
     # the title in a real head, and nothing written over the normal build
     shell=rep(shell, '<title>Tilewind Mahjong</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n', '')
-    shell=rep(shell, '/*@PORTAL@*/', '#hFriends,#hOnline,[data-share]{display:none!important}')
+    if not CMG_DEBUG:
+        # The boot scripts share a lexical binding, not a writable window property.
+        shell=rep(shell, 'window.TWprog=', 'const TWprog=')
+    shell=rep(shell, '/*@PORTAL@*/', '[data-share]{display:none!important}')
     out=shell+'<script>\n'+three+'\n</script>\n<script>TWprog(55)</script>\n<script>\n'+js+'</script>\n'+track
     assert 'github.io' not in out and 'peerjs.com' not in out and 'PeerJS' not in out
     open(os.environ.get('TW_OUT','build/coolmath.html'),'w').write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tilewind Mahjong</title></head><body>'+out+'</body></html>')

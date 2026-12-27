@@ -6,6 +6,18 @@
 let gView = null, gDealing = false, gDealId = null, gAsk = null, lobbyMsg = '';
 const nearMissFor = () => '';
 
+function friendsMenu(){
+  const atTable = NET.active() && NET.table;
+  return `<div class="corner l">
+      <button class="ibl ${atTable ? 'lit' : ''}" id="hFriends">${ICON.friends}${atTable ? 'Your table' : 'Friends'}</button>
+      ${NET.onlineURL() ? `<button class="ibl ${NET.onlineSaved() ? 'lit' : ''}" id="hOnline">${ICON.globe}${NET.onlineSaved() ? 'Your table' : 'Online'}</button>` : ''}
+    </div>`;
+}
+function bindFriendsMenu(){
+  $('#hFriends').onclick = () => { arm(); openFriends(); };
+  if ($('#hOnline')) $('#hOnline').onclick = () => { arm(); openOnline(); };
+}
+
 /* ---------------- the lobby ---------------- */
 function openFriends(code){
   ensureTiles();
