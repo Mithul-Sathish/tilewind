@@ -72,3 +72,55 @@ async function run(scale, stalls, mode = 'play'){
   assert.equal(context.fps30, true);
   console.log('Frame pacing passed for capped deals, full-speed turns and slow hardware.');
 }
+
+// Even a GPU that never reports completion cannot block a new phase or
+// the player's first turn. Exercise the same fence lifecycle as the game.
+{
+  const start = source.indexOf('let dealFence =');
+  const script = new vm.Script(source.slice(start, source.indexOf('function frame(now)', start)) +
+    '\n({ ready:dealFrameReady, submit:recordDealFrame, clear:clearDealFence })');
+  let status = 'busy', pending = null, submissions = 0;
+  const gl = {
+    SYNC_GPU_COMMANDS_COMPLETE:1, TIMEOUT_EXPIRED:'busy',
+    fenceSync(command, flags){
+      assert.equal(command, 1);
+      assert.equal(flags, 0);
+      assert.equal(pending, null);
+      return pending = ++submissions;
+    },
+    clientWaitSync(id, flags, timeout){
+      assert.equal(id, pending);
+      assert.equal(flags, 0);
+      assert.equal(timeout, 0, 'Never wait for the GPU on the main thread');
+      return status;
+    },
+    deleteSync(id){ assert.equal(id, pending); pending = null; }
+  };
+  const state = { tier:0, dealPhase:1, fps30:false, NOGL:false, glUnavailable:false,
+    renderer:{ getContext:() => gl, capabilities:{ isWebGL2:true } } };
+  const gpu = script.runInNewContext(state);
+  for (const phase of [1,2,4]){
+    state.dealPhase = phase;
+    assert.ok(gpu.ready(), 'Always draw the start of a new deal phase');
+    gpu.submit(true);
+    for (let i = 0; i < 30; i++) assert.equal(gpu.ready(), false);
+  }
+  state.dealPhase = 0;
+  assert.ok(gpu.ready());
+  assert.equal(pending, null);
+  assert.equal(submissions, 3);
+  state.dealPhase = 1;
+  for (status of ['ready', 'failed']){
+    gpu.submit(true);
+    assert.ok(gpu.ready());
+    assert.equal(pending, null);
+  }
+  gpu.submit(true);
+  gpu.clear();
+  assert.equal(pending, null);
+  gpu.submit(false);
+  state.renderer.capabilities.isWebGL2 = false;
+  gpu.submit(true);
+  assert.equal(pending, null, 'Uncapped and WebGL 1 deals use the normal draw path');
+  console.log('GPU pacing passed for slow frames, phase changes, failures and WebGL 1.');
+}

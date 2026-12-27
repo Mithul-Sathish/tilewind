@@ -51,7 +51,7 @@ svg.ic .f{fill:currentColor;stroke:none}
 #boot .bw i{font-size:34px;padding:7px 8px 10px;border-radius:9px;background:var(--red)}
 #boot .bl{width:min(320px,70vw);height:14px;border-radius:8px;background:#2D2015;box-shadow:inset 0 2px 0 rgba(0,0,0,.4);overflow:hidden}
 #boot .bl::after{display:none}
-#boot .bl i{display:block;height:100%;width:var(--p,4%);background:var(--gold);border-radius:8px;transition:width .25s ease-out;box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
+#boot .bl i{display:block;height:100%;width:100%;transform:translateX(calc(var(--p,4%) - 100%));background:var(--gold);border-radius:8px;transition:transform .25s ease-out;box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
 #boot #bootMsg{font:400 15px/1.3 var(--body);color:#9C8C70;letter-spacing:.02em}
 
 #screen-home .corner,#hud .corner{position:absolute;top:max(14px,env(safe-area-inset-top,0px));display:flex;gap:12px}
@@ -655,16 +655,25 @@ body.acting #coach,body.acting #strip > #ghosts{visibility:hidden}
 }
 
 /* The selected throw and its possible winning tiles share the strip with the hint button. */
-#strip.preview{display:flex;justify-content:space-between;gap:8px}
+#strip.preview{display:flex;justify-content:space-between;gap:8px;height:auto;min-height:var(--stripH)}
 #strip.preview > :is(#ghosts,#coach,#ctl){position:static;flex:none}
-#strip.preview #coach{flex:1;max-width:500px;font-size:16px}
+#strip.preview #coach{flex:1;min-width:0;max-width:500px;font-size:16px}
+#strip.preview #ghosts{max-width:55%;overflow-x:auto;scrollbar-width:none}
 #strip.preview #ghosts > span{flex-wrap:nowrap}
-#strip.preview .near{max-width:118px;line-height:1.14}
+#strip.preview .near{max-width:164px;line-height:1.14;flex-shrink:0}
+#ghosts button.ghost{
+  width:44px;height:44px;flex:none;align-items:center;justify-content:center;
+  background:#16584b;border:1px solid #81b49d;border-radius:6px;padding:0
+}
+#ghosts button.ghost:hover{background:#207661}
+#ghosts button.ghost:focus-visible{outline-color:#ffd55a;outline-offset:-2px}
+#ghosts button.ghost > i{right:0;bottom:0}
 @media (max-width:719px){
-  #strip.preview{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 1fr;gap:2px 4px;padding:0 8px;background:#19130e;box-shadow:inset 0 1px #594733}
-  #strip.preview #ghosts{grid-area:1/1/2/-1;place-self:center;max-width:100%;overflow-x:auto;scrollbar-width:none}
-  #strip.preview #ghosts > span{background:none;box-shadow:none;padding:2px 6px 5px;gap:6px;width:max-content}
-  #strip.preview #ghosts .near{max-width:120px;flex-shrink:0}
+  /* A queued tip with an inline tile can take several lines. Grow toward
+     the table so neither the winning tiles nor the raised hand is covered. */
+  #strip.preview{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:3px 4px;padding:2px 8px 6px;background:#19130e;box-shadow:inset 0 1px #594733}
+  #strip.preview #ghosts{grid-area:1/1/2/-1;place-self:center;max-width:100%}
+  #strip.preview #ghosts > span{background:none;box-shadow:none;padding:2px 6px;gap:6px;width:max-content}
   #strip.preview #ghosts .near.dim{max-width:none}
   #strip.preview #coach{grid-area:2/1;align-self:center;font-size:14px;line-height:1.12}
   #strip.preview #coach > span{padding:4px 7px}
@@ -836,8 +845,24 @@ body.acting #coach,body.acting #strip > #ghosts{visibility:hidden}
 }
 #bPlan:hover{background:#1e604e}
 #bPlan .ic{color:#ffda86;width:20px;height:20px}
-@media (max-width:740px){
-  #bPlan{top:calc(max(14px,env(safe-area-inset-top,0px)) + 54px);right:max(11px,env(safe-area-inset-right,0px));min-height:39px;padding:6px 9px}
+/* Keep the planner beside the sound controls, above the far score plate. */
+@media (max-width:719px){
+  #hpill{left:max(70px,calc(env(safe-area-inset-left,0px) + 70px));transform:none}
+  #bPlan{min-height:44px;padding:6px 9px}
+  #lookBack{top:calc(max(14px,env(safe-area-inset-top,0px)) + 54px)}
+}
+@media (max-width:520px){
+  #hpill{flex-direction:column;justify-content:center;gap:2px;height:44px;padding:2px 8px 5px;border-radius:9px;font-size:13px}
+  #hpill b{font-size:14px}
+  #hpill > i,#bPlan .ic{display:none}
+}
+@media (max-width:380px){
+  #hud .corner{gap:5px}
+  #hud .corner.l{left:6px}
+  #hud .corner.r{right:6px}
+  #hpill,#hpill.side{left:55px;padding-inline:5px;font-size:12px}
+  #hpill b{font-size:13px}
+  #bPlan{right:104px;font-size:14px;padding-inline:5px}
 }
 .planner{
   width:min(700px,96vw);max-height:100%;overflow-y:auto;overscroll-behavior:contain;

@@ -41,7 +41,7 @@ function canPlanThrow(){
     S.ui?.mode === 'discard' && S.ui.only == null && !S.ui.actions?.length && !S.callout;
 }
 
-function openPlanner(){
+function openPlanner(opener = $('#bPlan')){
   if (!canPlanThrow() || overlayOpen()) return;
   const me = S.players[0], unseen = unseenFor(0), byId = new Map(me.hand.map(x => [x.id, x]));
   const ordered = handOrder().ids.map(id => byId.get(id));
@@ -131,10 +131,14 @@ function openPlanner(){
   }
   const initial = byId.get(S.selected) || byId.get(me.drawnId) || ordered[0];
   choose(initial.id);
-  buttons.find(b => +b.dataset.try === initial.id).focus({ preventScroll:true });
+  // A winning tile in the strip opens the same example as a tap here.
+  const draw = opener.dataset.planDraw;
+  const example = draw != null && outcome.querySelector(`[data-win-draw="${draw}"]`);
+  if (example) showWin(example);
+  (example || buttons.find(b => +b.dataset.try === initial.id)).focus({ preventScroll:true });
   function leavePlanner(){
     hideInfo(); closeOverlay();
-    $('#bPlan').focus({ preventScroll:true });
+    (opener.isConnected ? opener : $('#bPlan')).focus({ preventScroll:true });
   }
   root.addEventListener('click', e => {
     if (e.target === root || e.target.closest('[data-plan-close]')) return leavePlanner();

@@ -31,7 +31,7 @@ function closeOverlay(){ [...$('#overlayRoot').children].forEach(c => leave(c));
 function swapFade(el, html){
   if (el._h === html) return; el._h = html;
   const old = [...el.children].filter(c => c.classList.contains('sw-in') || !c.classList.contains('sw-out'));
-  old.forEach(c => { c.classList.remove('sw-in'); c.classList.add('sw-out'); setTimeout(() => c.remove(), 170); });
+  old.forEach(c => { c.inert = true; c.classList.remove('sw-in'); c.classList.add('sw-out'); setTimeout(() => c.remove(), 170); });
   if (html){ const n = document.createElement('span'); n.className = 'sw-in'; n.innerHTML = html; el.appendChild(n); }
 }
 /* hide with a fade instead of a cut */
@@ -112,8 +112,14 @@ function render({ rackOnly = false } = {}){
     if (me.hand.length % 3 === 1) S.waits = myWaits();
     const w = preview ? preview.waits || [] : S.waits || [];
     if (w.length && (preview || me.hand.length % 3 === 1 || S.wasReady)){
-      const label = preview ? 'After this throw, you need' : '1 tile from winning! You need';
-      g = `<span class="near ready">${label}</span>` + w.map(x => `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${tileHTML(x.t)}<i>${x.left}</i></span>`).join('');
+      const canShow = preview && canPlanThrow() && w.some(x => x.left);
+      const label = canShow ? 'Tap a tile to see a win after this throw.'
+        : preview ? 'After this throw, you need' : '1 tile from winning! You need';
+      g = `<span class="near ready">${label}</span>` + w.map(x => {
+        const art = tileHTML(x.t) + `<i>${x.left}</i>`;
+        if (canShow && x.left) return `<button class="ghost" data-plan-draw="${x.t}" aria-label="Show how to win with the ${tName(x.t)}, ${x.left} hidden">${art}</button>`;
+        return `<span class="ghost ${x.left ? '' : 'none'}" title="${tName(x.t)}: ${x.left} still hidden">${art}</span>`;
+      }).join('');
     } else if (settings.coach === 2 && me.hand.length){
       // The coach just scored each possible throw. Reuse the minimum
       // distance even when defensive advice ranks a different tile first.
@@ -328,10 +334,12 @@ document.addEventListener('keydown', e => {
 $('#hand').addEventListener('focusin', e => { const t = e.target.closest('.tile'); V.setFocus(t ? +t.dataset.id : null); });
 $('#hand').addEventListener('focusout', () => V.setFocus(null));
 $('#bHint').onclick = hint;
-$('#bPlan').onclick = openPlanner;
+$('#bPlan').onclick = () => openPlanner();
 /* tap the helper chip to hear what it means */
-$('#ghosts').addEventListener('click', () => {
+$('#ghosts').addEventListener('click', e => {
   if (!S || S.turn === -1) return;
+  const draw = e.target.closest('[data-plan-draw]');
+  if (draw) return openPlanner(draw);
   const id = S.selected, preview = previewThrow(S.players[0].hand.find(x => x.id === id));
   if (preview){
     const text = preview.waits?.length ? 'Each number shows how many copies are still hidden.' :
@@ -393,7 +401,7 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('#info')) 
   document.addEventListener('pointerdown', e => {
     clearTimeout(timer);
     inspected = null;
-    const option = e.target.closest('.ch-option, [data-try], [data-win-draw]');
+    const option = e.target.closest('.ch-option, [data-try], [data-win-draw], [data-plan-draw]');
     const t = option ? option.querySelector('.tile[data-t]') : e.target.closest('.tile[data-t]');
     if (!t || e.target.closest('#hand')) return;
     const x = e.clientX, y = e.clientY;
@@ -446,10 +454,19 @@ function fpsStop(label){
 }
 
 /* ---------------- screens ---------------- */
-let screenNow = null;
-function ensureTiles(n = 42){ if (V.tilesDone) return; if (V.renderTileImages(n)) injectTileCSS(); }
-/* in the background after the title screen is up: three tile pictures per step, so nothing stalls */
-function tilesInBackground(){ if (V.tilesDone) return; ensureTiles(3); if (!V.tilesDone) setTimeout(tilesInBackground, 80); }
+// V.init already placed the title scene. Don't lay out all 144 tiles twice.
+let screenNow = 'home', titleTilesActive = true;
+// Opening a game or a book takes over the title's thumbnail queue. The
+// renderer installs the CSS after the final asynchronous encode.
+function ensureTiles(){
+  titleTilesActive = false;
+  if (!V.tilesDone) V.renderTileImages();
+}
+function tilesInBackground(){
+  if (!titleTilesActive || V.tilesDone) return;
+  V.renderTileImages(3);
+  if (!V.tilesDone) setTimeout(tilesInBackground, 80);
+}
 function showScreen(name){
   if (name === 'game') ensureTiles();
   // screens cross-fade over the table, which never goes away: the camera moves while the type changes
@@ -493,8 +510,7 @@ function renderHome(quiet){
     ${friendsMenu()}
     <div class="corner r"><button class="ib" id="hSet" aria-label="Settings" title="Settings">${ICON.gear}</button><span data-audio></span></div>`;
   audioButtons($('#screen-home [data-audio]'));
-  const hs = $('#screen-home'); hs.classList.remove('home-in');
-  if (!quiet){ void hs.offsetWidth; hs.classList.add('home-in'); }
+  const hs = $('#screen-home'); hs.classList.toggle('home-in', !quiet);
   // the very first Play starts the short lesson (it has a Skip button), then the guided first hand
   $('#hPlay').onclick = () => { arm(); if (!profile.tut){ firstPlay(); if (!profile.lessonDone) startLesson(true); else startGame('tut'); return; } firstPlay(); playOrResume(); };
   $('#hChallenge').onclick = openChallenge;

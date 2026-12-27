@@ -28,6 +28,7 @@ step autotest-normal            autotest "$NORMAL"
 step autotest-coolmath          autotest "$CMGDBG"
 step lesson-1366x768            lesson "$NORMAL" lesson-1366 1366 768
 CHECK_CMG=1 step lesson-800x600-coolmath    lesson "$CMGDBG" lesson-800 800 600
+step startup-collection         timeout 240 node tests/check/startup.js "$NORMAL" "$OUT/table-preview.png"
 step tile-challenge             timeout 300 node tests/check/challenge.js "$CMG" "$OUT"
 step finish-deal                timeout 300 node tests/check/deal.js "$NORMAL" "$OUT/dealt-rack.png"
 step throw-preview              timeout 300 node tests/check/preview.js "$NORMAL" "$OUT"

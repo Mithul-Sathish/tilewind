@@ -37,6 +37,8 @@ const { chromium } = require('playwright');
       s.ui.actions = [];
       s.ui.choices = TW_test.analyzeDiscards(0, {});
       s.callout = null;
+      s.say = null;
+      s.sayQ = [];
       s.wasReady = true;
       s.waits = [{ t: 6, left: 2 }];
       TW_api.render();
@@ -46,6 +48,8 @@ const { chromium } = require('playwright');
       const result = await page.evaluate(t => {
         const s = TW_state(), me = s.players[0], tile = me.hand.find(x => x.t === t);
         document.querySelector('#hand [data-id="' + tile.id + '"]').click();
+        // Keep this hand's advice when a temporary note expires.
+        s.ui.coach = s.say.text;
         const strip = document.querySelector('#ghosts > .sw-in');
         return {
           selected: s.selected === tile.id, size: me.hand.length, waits: s.waits, ready: s.wasReady,
@@ -63,10 +67,52 @@ const { chromium } = require('playwright');
       assert.deepEqual(result.icons, expected);
     }
     await select(7, /After this throw/i, [[3,3], [6,2]]); // 5,6 need 4 or 7
-    for (const [width,height] of [[800,600],[390,844],[1366,768]]){
+    const planner = page.locator('.planner');
+    const shortcut = page.locator('#ghosts > .sw-in [data-plan-draw="6"]');
+    for (const [width,height] of [[800,600],[1366,768],[390,844]]){
       await page.setViewportSize({width,height});
       await page.waitForTimeout(650);
       if (process.argv[3]) await page.screenshot({path: process.argv[3] + "/preview-" + width + ".png", animations:"disabled"});
+      if (width === 390){
+        // A kept bonus explanation can return after the selection advice expires.
+        await page.evaluate(() => {
+          const s = TW_state();
+          s.sayQ = [{
+            text:'You got a bonus tile. <span class="tile f35" data-t="35"></span> The Orchid is set aside, and you draw another tile. If its number matches your seat, it doubles your points.',
+            ms:30000, opt:{ keep:true }
+          }];
+          s.say = {alive:() => false};
+          TW_api.render({rackOnly:true});
+        });
+        await page.locator('#coach .sw-in .tile.f35').waitFor();
+        const positions = await page.evaluate(() => {
+          const rect = sel => document.querySelector(sel).getBoundingClientRect();
+          const coach = rect('#coach > .sw-in');
+          const waits = [...document.querySelectorAll('#ghosts > .sw-in :is(.near,.ghost,.ghost > i)')];
+          const plan = rect('#bPlan');
+          // Project the selected tile as drawn. handXY gives its resting position.
+          const h = TW_V.hand.get(TW_state().selected), v = new THREE.Vector3();
+          const pos = h.body.geometry.attributes.position;
+          let top = innerHeight;
+          for (let i = 0; i < pos.count; i++){
+            v.fromBufferAttribute(pos, i).applyMatrix4(h.g.matrixWorld).project(TW_V.hcam);
+            top = Math.min(top, (1 - v.y) * innerHeight / 2);
+          }
+          return {
+            waitsClear:waits.every(el => {
+              const r = el.getBoundingClientRect();
+              return r.left >= 0 && r.right <= innerWidth && r.bottom <= coach.top;
+            }),
+            handClear:coach.bottom <= top && coach.bottom <= innerHeight - TW_V.handH,
+            hudClear:rect('#hpill').right <= plan.left && plan.right <= rect('#hud .corner.r').left &&
+              plan.bottom <= rect('#bMenu').bottom
+          };
+        });
+        assert.deepEqual(positions, { waitsClear:true, handClear:true, hudClear:true });
+        if (process.argv[3]) await page.screenshot({path: process.argv[3] + '/preview-note-390.png', animations:'disabled'});
+        await page.evaluate(() => { TW_state().say = null; TW_api.render({rackOnly:true}); });
+        await page.locator('#coach .tile.f35').waitFor({state:'detached'});
+      }
     }
     // The planner works on copies. Even a double click on a tile cannot throw one.
     const match = () => page.evaluate(() => {
@@ -75,8 +121,17 @@ const { chromium } = require('playwright');
         TW_api.handOrder(), localStorage.getItem('tilewind.resume')];
     });
     const before = await match();
+    await shortcut.click({delay:650});
+    assert.ok(await page.locator('#info').isVisible());
+    assert.equal(await planner.count(), 0, 'Inspecting a draw must not open the planner.');
+    await shortcut.click();
+    assert.equal(await planner.locator('.plan-key').getAttribute('data-t'), '6');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.winDraw), '6');
+    await page.keyboard.press('Escape');
+    await planner.waitFor({state:'detached'});
+    assert.ok(await shortcut.evaluate(b => document.activeElement === b));
+    assert.deepEqual(await match(), before);
     await page.click('#bPlan');
-    const planner = page.locator('.planner');
     const helpful = () => planner.locator('.plan-draws > *').evaluateAll(tiles =>
       tiles.map(el => [+el.querySelector('.tile').dataset.t, +el.querySelector('b').textContent]));
     assert.deepEqual(await helpful(), [[3,3], [6,2]]);

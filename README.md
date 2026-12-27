@@ -10,6 +10,8 @@ Solve all 5 puzzles in a stage to earn its stamp and a tile back. Choose Bamboo,
 
 On your turn, open **Try a throw** to compare tiles before throwing one away. Tap any tile to see how close you would be to winning and which draws would help. If a draw would win, tap it to see the sets and pair it would make, or all 7 pairs. A gold border marks the winning tile. With the keyboard, press the down arrow to reach the winning draws, then press Enter to show an example.
 
+With **Coach tips** set to **Lots**, you can also tap a winning tile above your rack to open its example directly. Press and hold the tile to see its name without opening the example.
+
 Hidden copies include tiles in other players’ hands. The planner only uses what you can see. Choose **Back to my hand** to return with your tiles and your selection unchanged. The planner is available in solo matches when the only decision is which tile to throw.
 
 `index.html` is the whole game in one file. `coolmath.html` is the same game built for Coolmath Games (see below).
@@ -44,22 +46,25 @@ The fonts live in `source/build/fonts*.css`, already cut down to the characters 
 
 | Step | What it checks |
 |---|---|
-| build-normal, build-coolmath | both versions build |
+| build-normal, build-coolmath, build-coolmath-test | the game, the Coolmath release and its test build all compile |
 | autotest-normal, autotest-coolmath | 3 whole matches played by the computer, with no errors |
 | lesson-1366x768, lesson-800x600-coolmath | the 10-step lesson and the guided hand, played by taps, on a laptop and in Coolmath's 800x600 frame |
 | file-recovery | missing saves on local file reloads, newer progress, completed games and disabled storage |
-| deal-timing | checks all 3 paces, delayed frames, the separate multiplayer clock and automatic quality during a capped deal |
+| deal-timing | checks all 3 paces, delayed frames, the separate multiplayer clock, automatic quality during a capped deal and how the renderer handles a busy GPU |
 | turn-updates | checks the rack updates for solo and guided draws and keeps Pung and Chow animations in order |
 | throw-planner | checks 797 throws across 109 hands with 0 to 4 open sets against the rules engine and verifies 70 winning draws |
 | challenge-puzzles | checks every possible completion of 10,000 generated Kai and Mei puzzles and verifies 1,000 mixed rounds of 5 puzzles |
+| startup-collection | immediately opens Collection, decodes all 42 pictures, checks saved tile backs and exits a preview |
 | tile-challenge | all 3 stages, mixes, inspecting tiles, retries, rewards and saved scores across 800×600 and 390×844, with no match events, ads or XP changes |
 | finish-deal | reloading restores the opening deal, then finishing the deal keeps all 14 tiles in order and consumes the tap without throwing a tile |
-| throw-preview | checks hidden counts, winning groups, long presses, keyboard focus and highlights at 3 sizes, preserves the saved hand and checks the results card |
+| throw-preview | checks winning tiles above the rack, long coach messages on phones, keyboard focus, hidden counts and highlights at 3 sizes, the saved hand and the results card |
 | daily-rematch | the same starting tiles on each try, alternate first throws and saved best scores at 800×600 and 390×844 |
 | newplayer-hand | a new player's first real hand, played by taps |
 | audio-controls | verifies recorded playback and looping, independent sound and music toggles, saved volume and pausing for an ad |
 | coolmath-check | checks the production file for test hooks, addresses and networking, then opens Records, starts a match and selects a tile with the keyboard |
-| chromebook-sample | time to the title, long browser tasks after loading, and frame times on a school-Chromebook profile (ChromeOS, Intel UHD 600, CPU 4x slower). The numbers are for reading: a machine with no graphics chip draws far slower than a real Chromebook |
+| chromebook-sample | measures startup, deal frame times and the time from tapping Deal to the first discard prompt and a settled rack on a simulated Chromebook (ChromeOS, Intel UHD 600, CPU 4× slower) |
+
+During a deal on slow devices, the game can skip intermediate poses while the graphics chip is busy. The sample reports browser callback gaps separately from intervals between 3D draws. It uses software rendering, so timing on a physical Chromebook can differ.
 
 Logs and screenshots go to `/tmp/tw-check` (set `CHECK_OUT` to change it). The exit code is the number of failed steps.
 It needs Python 3, Node with Playwright, and Playwright's Chromium (`NODE_PATH` and `PLAYWRIGHT_BROWSERS_PATH` if they are not in the usual place).

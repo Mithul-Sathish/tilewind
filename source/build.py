@@ -60,7 +60,7 @@ js += """
   const good = await V.init($('#stage'));
   performance.mark('tw-gl');
   if (!good){ $('#bootMsg').textContent = 'This device cannot show the 3D table. Try another browser, or turn on hardware acceleration in its settings.'; return; }
-  V.applyTheme(themeOf(profile.theme)); applyCos(); V.warmUp(); // the table comes up out of the dark as the lamp warms
+  applyCos(); V.applyTheme(themeOf(profile.theme)); V.warmUp();
   const seasonLine = seasonTick();
   V.setHelpers(settings.helpers);
   const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
@@ -116,7 +116,14 @@ if CMG:
     js=js.replace('location.search', "''")                              # no address options at all (room, online, test switches)
     js=rep(js, "      ${window.Peer ? '<p><b>PeerJS</b> connects you to friends at the same table. MIT License.</p>' : ''}\n", '')  # not in this build
     assert not any(word in js for word in ('github.io', 'peerjs.com', 'WebSocket', 'tilewind.net', 'hFriends', 'hOnline'))
-shell=src('shell.html').replace('/*@FONTS@*/',open('build/fonts.css').read()).replace('/*@FONTS2@*/',open('build/fonts2.css').read()).replace('/*@FONTS3@*/',open('build/fonts3.css').read()).replace('/*@SKIN@*/',src('skin.css'))
+# The tile SVG embeds the contents of tw-face-fonts. Keep italic type in
+# the page, but don't send it through the image decoder with all 42 tiles.
+fonts = open('build/fonts.css').read()
+italic_rule = re.compile(r'@font-face\{[^}]*font-style:italic[^}]*\}')
+italic = ''.join(italic_rule.findall(fonts))
+shell = src('shell.html').replace('/*@FONTS@*/', italic_rule.sub('', fonts))
+shell = shell.replace('/*@FONTS2@*/', italic + open('build/fonts2.css').read())
+shell = shell.replace('/*@FONTS3@*/', open('build/fonts3.css').read()).replace('/*@SKIN@*/',src('skin.css'))
 # Only the populated title screen draws the embedded harbour illustration.
 harbour = base64.b64encode(src('harbour.svg').encode()).decode('ascii')
 shell=rep(shell, '/*@HOME@*/', src('home.css').replace('@HARBOUR@',harbour))

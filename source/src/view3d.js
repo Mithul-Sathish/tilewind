@@ -1280,6 +1280,32 @@ function wake(camOnly, rackOnly = false){
   if (!running && ok){ running = true; lastT = performance.now(); requestAnimationFrame(frame); }
 }
 function invalidate(){ wake(); }
+// On slow WebGL 2 devices an entire deal can be queued behind the first
+// wall frame. Only replace intermediate poses within the same phase.
+// Entering a new phase or returning control to the player always draws.
+let dealFence = null, submittedPhase = 0, skippedMs = 0;
+function clearDealFence(){
+  if (dealFence) renderer.getContext().deleteSync(dealFence);
+  dealFence = null;
+}
+function dealFrameReady(){
+  if (!dealFence) return true;
+  const gl = renderer.getContext();
+  // Never wait for the GPU on the main thread. A failed or lost sync
+  // object also releases the gate. Each deal phase has its own timer.
+  if (dealPhase === submittedPhase && tier === 0 &&
+      gl.clientWaitSync(dealFence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+  clearDealFence();
+  return true;
+}
+function recordDealFrame(slowDeal){
+  if (dealPhase && dealPhase !== 'wash' && !tier && (slowDeal || fps30) &&
+      !NOGL && !glUnavailable && renderer.capabilities.isWebGL2){
+    const gl = renderer.getContext();
+    dealFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    submittedPhase = dealPhase;
+  }
+}
 function frame(now){
   // Warm the renderer once on the title, then leave the GPU asleep. This
   // includes cosmetic changes, pointer motion and returning from a match.
@@ -1353,13 +1379,24 @@ function frame(now){
   const drift = mode === 'home' && !coveredHome() && tier > 0 && !reduced() && !window.TW_fast && !document.hidden;
   { const tgt = drift ? Math.sin(now / 11000) * (W < H ? .12 : .3) : 0, d = tgt - homeYaw; if (Math.abs(d) > .0004){ homeYaw += d * Math.min(1, dt * (drift ? 3 : 2.4)); if (!drift) busy = true; } else homeYaw = tgt; }
   updateCam(); cam.position.y += settle; cam.updateMatrixWorld();
+  // Advance every tween and hand transfer above, even when the previous
+  // pose is still rendering. Measure intervals between actual draws.
+  if (!dealFrameReady()){
+    skippedMs += raw;
+    window.TW_busy = true;
+    requestAnimationFrame(frame);
+    return;
+  }
+  const elapsed = raw + skippedMs;
+  skippedMs = 0;
   const c0 = prof.on ? performance.now() : 0;
-  rawAvg = rawAvg * .8 + Math.min(raw, 250) * .2; // how long frames have been taking lately (the smaller table is only for when they are slow)
+  rawAvg = rawAvg * .8 + Math.min(elapsed, 250) * .2; // how long frames have been taking lately (the smaller table is only for when they are slow)
   draw(busy || drift || (tier > 0 && rackMoving), rackMoving);
   busy ||= rackMoving;
-  if (prof.on){ if (prof.sync){ const g = renderer.getContext(), px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } prof.frames.push({ l: prof.label, raw, cost: performance.now() - c0, js: c0 - now }); }
+  recordDealFrame(slowDeal);
+  if (prof.on){ if (prof.sync){ const g = renderer.getContext(), px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } prof.frames.push({ l: prof.label, raw:elapsed, cost: performance.now() - c0, js: c0 - now }); }
   window.TW_busy = busy;
-  checkFramePace(now, raw, busy, drift, slowDeal);
+  checkFramePace(now, elapsed, busy, drift, slowDeal);
   driftOnly = drift && !busy && !needFrame;
   if (busy || needFrame || drift){ needFrame = false; requestAnimationFrame(frame); }
   else running = false;
@@ -2239,8 +2276,7 @@ function screenXY(camera, x, y, z){ tmpV.set(x, y, z).project(camera); return { 
 
 /* ---------- tile pictures for the paper panels ---------- */
 const IMG = [];
-/* the flat tile pictures used in menus and the result slip. Drawn a few at a time in the background, so the
-   title screen never stalls; n = 42 finishes them at once (a game is starting) */
+// Draw small batches on the title. A game or book requests the rest at a faster pace.
 let encoded = 0, tileRush = 0, tileT = 0, tileMat = null;
 function encodeTile(out, t){
   const done = () => { if (++encoded === 42 && typeof injectTileCSS === 'function') injectTileCSS(); };
@@ -2266,7 +2302,13 @@ function renderTileImages(n = 42){
   if (tileT >= 42) return false; // the pictures' CSS is put in by the last encode (see done below), not by the caller
   // 'all of them, now' (a game is starting) used to draw every remaining picture in one go: seconds on a slow machine,
   // right as the deal began. Now none is drawn in that moment: they follow a few at a time while the deal plays
-  if (n >= 42){ n = 0; if (!tileRush) tileRush = setInterval(() => { renderTileImages(4); if (tileT >= 42){ clearInterval(tileRush); } }, 50); }
+  if (n >= 42){
+    if (!tileRush) tileRush = setInterval(() => {
+      renderTileImages(4);
+      if (tileT >= 42) clearInterval(tileRush);
+    }, 50);
+    return false;
+  }
   if (n <= 0) return false;
   if (!tier && !tileMat && CanvasRenderingContext2D.prototype.roundRect){ lowIcons(n); return false; }
   // Keep the same picture queued while WebGL is unavailable. The next
@@ -2405,7 +2447,7 @@ async function init(host){
   // then everything is sent to it again and the table is drawn. If it does not come back soon, say so plainly
   let lostT = 0;
   canvas.addEventListener('webglcontextlost', () => {
-    glUnavailable = true;
+    glUnavailable = true; dealFence = null; skippedMs = 0;
     clearTimeout(lostT); lostT = setTimeout(() => glLost(true), 4000);
     // Detach Three's old GPU dispose handlers now, before a tier change
     // or resize can try to free stale buffers in the replacement context.
@@ -2452,6 +2494,7 @@ function glLost(on){
   el.hidden = false;
 }
 function setMode(m){
+  clearDealFence(); skippedMs = 0;
   const fromHome = coveredHome();
   mode = m; Object.assign(lookT, LOOK0); Object.assign(look, LOOK0); lookSeat = 0; orbit = null; lookChanged();
   if (!ok) return;
@@ -2610,5 +2653,5 @@ function pointXY(x, z, y = 0){ return screenXY(cam, x, y, z); }
 /* where the next tile will be drawn from, so the count can sit beside it */
 function plaqueXY(s){ const P = plaques[s]; if (!P || !P.g.visible) return null; return screenXY(cam, P.g.position.x, P.g.position.y, P.g.position.z); }
 function wallXY(){ if (!S || !S.wall || !S.wall.length) return null; const o = tiles[S.wall[0].id]; if (!o || !o.g.visible) return null; const q = o.tgt || o.pos; return screenXY(cam, q.x, q.y + .9, q.z); }
-return { flying, winBeat, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync){ prof.on = true; prof.label = label; prof.sync = !!sync; wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42 && encoded >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, setTableScale, setRoom, get smallFlips(){ return smallFlips; }, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
+return { flying, winBeat, lookAtSeat, lookHome, get looking(){ return lookAway(); }, get lookSeat(){ return lookSeat; }, wallXY, plaqueXY, retype, resetTypes, hurry, dealing, warmUp, prof: { start(label, sync, passive = false){ prof.on = true; prof.label = label; prof.sync = !!sync; if (!passive) wake(); }, label(l){ prof.label = l; }, stop(){ prof.on = false; return prof.frames.splice(0); } }, init, sync, setMode, setTableView, get tableView(){ return tableView; }, setHelpers, whenLanded, tileXY, tilePx, pointXY, seatXZ, rackOrder, deal, pushTo, nudge, applyTheme, renderTileImages, get tilesDone(){ return tileT >= 42 && encoded >= 42; }, handXY, seatXY, slow(ms = 520){ slowUntil = performance.now() + ms; wake(); }, IMG, get ok(){ return ok; }, setFocus(id){ focusId = id; updateHandFx(); }, fx: updateHandFx, invalidate, positionLabels, setCos(o){ cos = Object.assign({ back: null, lamp: null, tint: 0xffffff, light: false }, o); if (ok && theme) applyTheme(theme); }, thump(a = 1, lamp = false){ if (!ok || reduced()) return; settleV -= a * .35; if (lamp) flick = 1; wake(); }, resize, setTier, stepDown, setTableScale, setRoom, get smallFlips(){ return smallFlips; }, get tier(){ return tier; }, get gpu(){ return window.TW_gpu; } };
 })();
